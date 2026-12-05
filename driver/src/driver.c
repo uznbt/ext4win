@@ -69,6 +69,7 @@ static NTSTATUS Ext4UnicodeToUtf8(_In_ PCUNICODE_STRING String,
                                   _Outptr_ char **OutUtf8);
 static VOID Ext4UpdateFcbSizes(_In_ PEXT4_VCB Vcb, _Inout_ PEXT4_FCB Fcb,
                                _In_ const ext4_inode_t *Inode);
+static VOID Ext4SetVpbLocked(_In_ PEXT4_VCB Vcb, _In_ BOOLEAN Locked);
 
 /* ------------------------------------------------------------------ util */
 
@@ -105,6 +106,20 @@ static NTSTATUS Ext4MapError(int Error) {
     case EXT4_ERR_LOOP:         return STATUS_REPARSE_POINT_NOT_RESOLVED;
     default:                    return STATUS_UNSUCCESSFUL;
     }
+}
+
+/* VPB flags dimiliki I/O manager dan diubah di bawah Vpb spinlock. */
+static VOID Ext4SetVpbLocked(_In_ PEXT4_VCB Vcb, _In_ BOOLEAN Locked) {
+    KIRQL Irql;
+
+    if (!Vcb || !Vcb->Vpb) return;
+    IoAcquireVpbSpinLock(&Irql);
+    if (Locked) {
+        Vcb->Vpb->Flags |= VPB_LOCKED;
+    } else {
+        Vcb->Vpb->Flags &= ~VPB_LOCKED;
+    }
+    IoReleaseVpbSpinLock(Irql);
 }
 
 static VOID Ext4UnixToTime(ULONG UnixTime, PLARGE_INTEGER OutTime) {
@@ -1403,6 +1418,7 @@ NTSTATUS Ext4Create(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     uint32_t NewInodeNo = 0;
     NTSTATUS Status;
     BOOLEAN TrailingSeparator = FALSE;
+    BOOLEAN VolumeOpen;
     ULONG CreateOptions;
     ULONG Disposition;
     ULONG DesiredAccess = 0;
@@ -1418,6 +1434,12 @@ NTSTATUS Ext4Create(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     if (!Vcb || Vcb->Magic != EXT4_VCB_MAGIC) {
         return Ext4CompleteIrp(Irp, STATUS_INVALID_DEVICE_REQUEST, 0);
     }
+
+    /* Open volume (\\.\X:) memakai nama kosong. Handle ini dipakai alat
+     * seperti mountvol untuk FSCTL_LOCK_VOLUME/DISMOUNT_VOLUME, jadi akses
+     * tulis tidak boleh ditolak hanya karena filesystem di-mount read-only. */
+    VolumeOpen = (FileObject->FileName.Length == 0 &&
+                  FileObject->RelatedFileObject == NULL);
 
     CreateOptions = Stack->Parameters.Create.Options & 0x00FFFFFF;
     Disposition = (Stack->Parameters.Create.Options >> 24) & 0xFF;
@@ -1439,7 +1461,7 @@ NTSTATUS Ext4Create(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
         return Ext4CompleteIrp(Irp, STATUS_OBJECT_NAME_INVALID, 0);
     }
 
-    if (Vcb->ReadOnly &&
+    if (!VolumeOpen && Vcb->ReadOnly &&
         (((DesiredAccess & EXT4_WRITE_ACCESS_MASK) != 0) ||
          BooleanFlagOn(CreateOptions, FILE_DELETE_ON_CLOSE))) {
         Ext4Free(Path);
@@ -1638,6 +1660,7 @@ NTSTATUS Ext4Create(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
 
     if (!NT_SUCCESS(Status)) return Ext4CompleteIrp(Irp, Status, 0);
 
+    if (Ccb) Ccb->IsVolumeOpen = VolumeOpen;
     FileObject->FsContext = Fcb;
     FileObject->FsContext2 = Ccb;
     FileObject->SectionObjectPointer = &Fcb->SectionObjectPointers;
@@ -1655,6 +1678,7 @@ NTSTATUS Ext4Cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     PFILE_OBJECT FileObject = Stack->FileObject;
     PEXT4_FCB Fcb = FileObject ? (PEXT4_FCB)FileObject->FsContext : NULL;
     PEXT4_CCB Ccb = FileObject ? (PEXT4_CCB)FileObject->FsContext2 : NULL;
+    BOOLEAN SendUnlockNotification = FALSE;
 
     UNREFERENCED_PARAMETER(DeviceObject);
 
@@ -1672,7 +1696,19 @@ NTSTATUS Ext4Cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
         if (Fcb->OpenHandleCount > 0) Fcb->OpenHandleCount--;
         Ext4TryDeleteLocked(Vcb, Fcb);
 
+        /* Lepas lock volume bila handle pemilik ditutup tanpa unlock. */
+        if (Vcb->VolumeLockFileObject == FileObject) {
+            Vcb->VolumeLockFileObject = NULL;
+            Vcb->VolumeLockCount = 0;
+            Ext4SetVpbLocked(Vcb, FALSE);
+            SendUnlockNotification = TRUE;
+        }
+
         ExReleaseResourceLite(&Vcb->VcbResource);
+    }
+
+    if (SendUnlockNotification) {
+        FsRtlNotifyVolumeEvent(FileObject, FSRTL_VOLUME_UNLOCK);
     }
 
     return Ext4CompleteIrp(Irp, STATUS_SUCCESS, 0);
@@ -3124,12 +3160,171 @@ Fail:
     return Status;
 }
 
+/* ------------------------------------------------------- volume control */
+
+static PEXT4_VCB Ext4VolumeVcb(_In_ PDEVICE_OBJECT DeviceObject) {
+    PEXT4_VCB Vcb = (PEXT4_VCB)DeviceObject->DeviceExtension;
+    if (!Vcb || Vcb->Magic != EXT4_VCB_MAGIC) return NULL;
+    return Vcb;
+}
+
+/* FSCTL volume hanya sah dari open volume (\\.\X:), bukan dari file/folder.
+ * Tanpa pemeriksaan ini handle file biasa bisa mengunci/mendismount volume. */
+static PEXT4_CCB Ext4VolumeCcb(_In_ PFILE_OBJECT FileObject) {
+    PEXT4_CCB Ccb = FileObject ? (PEXT4_CCB)FileObject->FsContext2 : NULL;
+    if (!Ccb || !Ccb->IsVolumeOpen) return NULL;
+    return Ccb;
+}
+
+/* Jumlah handle yang masih terbuka, dipakai untuk memastikan lock/dismount
+ * hanya berhasil bila tidak ada pemakai lain. Dipanggil dengan VcbResource
+ * dipegang eksklusif; OpenHandleCount juga diubah di bawah resource yang sama. */
+static ULONG Ext4CountOpenHandlesLocked(_In_ PEXT4_VCB Vcb) {
+    PLIST_ENTRY Entry;
+    ULONG Count = 0;
+
+    for (Entry = Vcb->FcbList.Flink; Entry != &Vcb->FcbList;
+         Entry = Entry->Flink) {
+        PEXT4_FCB Fcb = CONTAINING_RECORD(Entry, EXT4_FCB, NextFcb);
+        Count += Fcb->OpenHandleCount;
+    }
+    return Count;
+}
+
+static NTSTATUS Ext4LockVolume(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+    PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
+    PFILE_OBJECT FileObject = Stack->FileObject;
+    PEXT4_VCB Vcb = Ext4VolumeVcb(DeviceObject);
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    if (!Vcb || !FileObject) {
+        return Ext4CompleteIrp(Irp, STATUS_INVALID_PARAMETER, 0);
+    }
+    if (!Ext4VolumeCcb(FileObject)) {
+        return Ext4CompleteIrp(Irp, STATUS_INVALID_PARAMETER, 0);
+    }
+
+    FsRtlNotifyVolumeEvent(FileObject, FSRTL_VOLUME_LOCK);
+
+    ExAcquireResourceExclusiveLite(&Vcb->VcbResource, TRUE);
+    if (Vcb->VolumeLockFileObject != NULL) {
+        if (Vcb->VolumeLockFileObject == FileObject) {
+            Vcb->VolumeLockCount++;
+        } else {
+            Status = STATUS_ACCESS_DENIED;
+        }
+    } else if (Ext4CountOpenHandlesLocked(Vcb) > 1) {
+        Status = STATUS_ACCESS_DENIED;
+    } else {
+        Vcb->VolumeLockFileObject = FileObject;
+        Vcb->VolumeLockCount = 1;
+        Ext4SetVpbLocked(Vcb, TRUE);
+    }
+    ExReleaseResourceLite(&Vcb->VcbResource);
+
+    if (!NT_SUCCESS(Status)) {
+        FsRtlNotifyVolumeEvent(FileObject, FSRTL_VOLUME_LOCK_FAILED);
+    }
+    return Ext4CompleteIrp(Irp, Status, 0);
+}
+
+static NTSTATUS Ext4UnlockVolume(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+    PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
+    PFILE_OBJECT FileObject = Stack->FileObject;
+    PEXT4_VCB Vcb = Ext4VolumeVcb(DeviceObject);
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    if (!Vcb || !FileObject) {
+        return Ext4CompleteIrp(Irp, STATUS_INVALID_PARAMETER, 0);
+    }
+    if (!Ext4VolumeCcb(FileObject)) {
+        return Ext4CompleteIrp(Irp, STATUS_INVALID_PARAMETER, 0);
+    }
+
+    ExAcquireResourceExclusiveLite(&Vcb->VcbResource, TRUE);
+    if (Vcb->VolumeLockFileObject != FileObject) {
+        Status = STATUS_NOT_LOCKED;
+    } else if (Vcb->VolumeLockCount > 1) {
+        Vcb->VolumeLockCount--;
+    } else {
+        Vcb->VolumeLockFileObject = NULL;
+        Vcb->VolumeLockCount = 0;
+        Ext4SetVpbLocked(Vcb, FALSE);
+    }
+    ExReleaseResourceLite(&Vcb->VcbResource);
+
+    if (NT_SUCCESS(Status)) {
+        FsRtlNotifyVolumeEvent(FileObject, FSRTL_VOLUME_UNLOCK);
+    }
+    return Ext4CompleteIrp(Irp, Status, 0);
+}
+
+static NTSTATUS Ext4DismountVolume(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+    PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
+    PFILE_OBJECT FileObject = Stack->FileObject;
+    PEXT4_VCB Vcb = Ext4VolumeVcb(DeviceObject);
+    NTSTATUS Status = STATUS_SUCCESS;
+    int Error;
+
+    if (!Vcb || !FileObject) {
+        return Ext4CompleteIrp(Irp, STATUS_INVALID_PARAMETER, 0);
+    }
+    if (!Ext4VolumeCcb(FileObject)) {
+        return Ext4CompleteIrp(Irp, STATUS_INVALID_PARAMETER, 0);
+    }
+
+    FsRtlNotifyVolumeEvent(FileObject, FSRTL_VOLUME_DISMOUNT);
+
+    ExAcquireResourceExclusiveLite(&Vcb->VcbResource, TRUE);
+    if (Vcb->VolumeLockFileObject != NULL &&
+        Vcb->VolumeLockFileObject != FileObject) {
+        Status = STATUS_ACCESS_DENIED;
+    } else if (Ext4CountOpenHandlesLocked(Vcb) > 1) {
+        Status = STATUS_ACCESS_DENIED;
+    } else {
+        /* Commit metadata dan flush perangkat sebelum mount point dilepas.
+         * Volume tetap dikenal FSD agar mount point baru bisa dipasang lagi
+         * tanpa reboot; mountvol menghapus mount point setelah ini sukses. */
+        if (!Vcb->ReadOnly && Vcb->Ext4Fs.writable) {
+            Error = ext4_flush(&Vcb->Ext4Fs);
+            if (Error != EXT4_OK) {
+                Status = Ext4MapError(Error);
+            }
+        }
+        if (NT_SUCCESS(Status) && Vcb->VolumeLockFileObject == NULL) {
+            /* Dismount tanpa lock sebelumnya: pegang lock sampai handle
+             * ditutup agar unlock/close berikutnya konsisten. */
+            Vcb->VolumeLockFileObject = FileObject;
+            Vcb->VolumeLockCount = 1;
+            Ext4SetVpbLocked(Vcb, TRUE);
+        }
+    }
+    ExReleaseResourceLite(&Vcb->VcbResource);
+
+    if (!NT_SUCCESS(Status)) {
+        FsRtlNotifyVolumeEvent(FileObject, FSRTL_VOLUME_DISMOUNT_FAILED);
+    }
+    return Ext4CompleteIrp(Irp, Status, 0);
+}
+
 NTSTATUS Ext4FileSystemControl(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
     NTSTATUS Status = STATUS_INVALID_DEVICE_REQUEST;
 
     switch (Stack->MinorFunction) {
     case IRP_MN_USER_FS_REQUEST:
+        if (Stack->Parameters.FileSystemControl.FsControlCode ==
+            FSCTL_LOCK_VOLUME) {
+            return Ext4LockVolume(DeviceObject, Irp);
+        }
+        if (Stack->Parameters.FileSystemControl.FsControlCode ==
+            FSCTL_UNLOCK_VOLUME) {
+            return Ext4UnlockVolume(DeviceObject, Irp);
+        }
+        if (Stack->Parameters.FileSystemControl.FsControlCode ==
+            FSCTL_DISMOUNT_VOLUME) {
+            return Ext4DismountVolume(DeviceObject, Irp);
+        }
         if (Stack->Parameters.FileSystemControl.FsControlCode ==
             FSCTL_GET_REPARSE_POINT) {
             return Ext4GetReparsePoint(DeviceObject, Irp);

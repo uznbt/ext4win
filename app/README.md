@@ -78,20 +78,44 @@ menghapus data driver, shortcut, dan folder aplikasi. Sertifikat uji di
 certificate store tidak dihapus. Uninstaller juga bisa dijalankan manual lewat
 `app\uninstall.cmd` atau `app\uninstall.ps1`.
 
+## Instalasi setup EXE (disarankan)
+
+Release GitHub menyediakan bootstrapper satu file:
+
+```text
+ext4win-Setup-0.2.2-x64.exe
+```
+
+Double-click file tersebut. EXE mengekstrak MSI yang tertanam ke folder
+temporer, menjalankan `msiexec /i`, lalu menampilkan wizard instalasi Windows.
+Setelah selesai, buka **ext4win Control**; pada run pertama aplikasi menawarkan
+**Setup ext4win** untuk mengaktifkan test signing, mengimpor sertifikat uji, dan
+membuat service `ext4drv`.
+
+Driver selalu ikut di dalam setup EXE dan MSI; tidak ada langkah build manual
+yang diperlukan pengguna.
+
 ## Instalasi MSI
 
 Release GitHub juga menyediakan MSI per-machine:
 
 ```powershell
-msiexec /i ext4win-Control-0.2.1-x64.msi
+msiexec /i ext4win-Setup-0.2.2-x64.msi
 ```
 
 MSI rilis memasang `Ext4WinControl.exe`, `Ext4WinCleanup.exe`, `ext4win.exe`
-(CLI native), README, LICENSE, shortcut Start Menu/Desktop, dan — jika paketnya
-menyertakan driver — file `driver\ext4drv.sys`, `ext4drv.inf`, dan `ext4drv.cer`
-di bawah `%ProgramFiles%\ext4win`. MSI tidak mengaktifkan test signing dan tidak
-membuat service; buka aplikasi lalu klik **Setup Otomatis**. Driver dipasang
-sebagai service filesystem, bukan lewat INF/PnP.
+(CLI native), README, LICENSE, shortcut Start Menu/Desktop, dan file
+`driver\ext4drv.sys`, `ext4drv.inf`, serta `ext4drv.cer` di bawah
+`%ProgramFiles%\ext4win`. MSI tidak mengaktifkan test signing dan tidak membuat
+service; buka aplikasi lalu ikuti prompt **Setup ext4win** atau klik
+**Setup Otomatis**. Driver dipasang sebagai service filesystem, bukan lewat
+INF/PnP.
+
+`Ext4WinControl-portable.exe` adalah varian tanpa instalasi. EXE itu juga
+membawa driver tertanam dan mengekstraknya ke
+`%ProgramData%\ext4win\driver`, tetapi tidak membuat shortcut atau entri
+Settings. Untuk paket lengkap aplikasi + CLI + folder `driver\`, gunakan
+`ext4win-portable-0.2.2-x64.zip`.
 
 CLI native bisa langsung dipakai setelah MSI terpasang:
 
@@ -121,13 +145,15 @@ keduanya memakai folder dan entri Settings yang sama.
 
 ## Alur pemakaian
 
-1. Siapkan driver bertanda tangan. Jika memakai MSI yang menyertakan driver,
-   aplikasi otomatis memakai `%ProgramFiles%\ext4win\driver\ext4drv.sys`. Jika
-   build lokal, pakai output MSBuild/WDK yang sudah ditandatangani
+1. Siapkan driver bertanda tangan. Setup EXE dan MSI rilis sudah membawa
+   `driver\ext4drv.sys`, `ext4drv.inf`, dan `ext4drv.cer`; aplikasi portable
+   mengekstrak driver tertanam ke `%ProgramData%\ext4win\driver`. Untuk build
+   lokal, pakai output MSBuild/WDK yang sudah ditandatangani
    (`driver\x64\Release\ext4drv\ext4drv.sys`), bukan `driver\build-driver.cmd`
    yang menghasilkan `.sys` unsigned.
-2. Buka aplikasi → tab **Status**, pilih file `.sys`, lalu klik
-   **Setup Otomatis**. Setup otomatis akan:
+2. Buka aplikasi. Jika service `ext4drv` belum ada, aplikasi menawarkan
+   **Setup ext4win** sekali; pilih **Yes** untuk menjalankan setup otomatis.
+   Setup otomatis akan:
    - menawarkan aktivasi test signing (perlu reboot) bila belum aktif;
    - mengimpor sertifikat uji ke `LocalMachine\Root` dan
      `LocalMachine\TrustedPublisher`;
@@ -137,8 +163,9 @@ keduanya memakai folder dan entri Settings yang sama.
    Jika `ext4drv.cer` tidak ada di sebelah driver, aplikasi meminta lokasi file
    `.cer` sebelum melanjutkan. Jika test signing baru diaktifkan, reboot lalu
    klik **Start**.
-3. Tombol **Install / Update** tetap tersedia untuk instalasi manual tanpa
-   mengubah test signing. Tombol **Sertifikat uji...** bisa dipakai terpisah.
+3. Tombol **Setup Otomatis** dan **Install / Update** tetap tersedia di tab
+   **Status** untuk instalasi manual. Tombol **Sertifikat uji...** bisa dipakai
+   terpisah.
 4. Buka tab **Mount** → **Scan ext4** → pilih volume → pilih drive letter →
    **Mount**. Aplikasi memakai `mountvol.exe` dan menunggu `fsutil` melaporkan
    filesystem `ext4`.
@@ -168,7 +195,7 @@ Jika dipasang lewat MSI, jangan pakai perintah di atas; gunakan
 **Settings > Apps** atau:
 
 ```powershell
-msiexec /x ext4win-Control-0.2.1-x64.msi
+msiexec /x ext4win-Setup-0.2.2-x64.msi
 ```
 
 Sertifikat uji tidak dihapus oleh perintah di atas. Hapus manual dari

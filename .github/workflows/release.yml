@@ -11,7 +11,7 @@ on:
       version:
         description: 'Versi rilis (x.y.z)'
         required: true
-        default: '0.2.1'
+        default: '0.2.2'
       publish_release:
         description: 'Buat/update GitHub Release'
         type: boolean
@@ -21,7 +21,7 @@ permissions:
   contents: write
 
 env:
-  DEFAULT_VERSION: '0.2.1'
+  DEFAULT_VERSION: '0.2.2'
 
 jobs:
   build:
@@ -52,10 +52,6 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "VERSION=$version" -Encoding ASCII
           Write-Host "Versi: $version"
 
-      - name: Build aplikasi
-        shell: powershell
-        run: .\app\build-app.ps1
-
       - name: Build CLI native
         shell: powershell
         run: .\cli\build-cli.ps1 -Version $env:VERSION -Output .\cli\bin\ext4win.exe
@@ -70,39 +66,49 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'ext4win --help gagal' }
 
       - name: Install WDK
-        continue-on-error: true
         shell: powershell
         run: |
-          if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
+          $wdkInclude = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
+          $hasWdk = Test-Path $wdkInclude
+          if (-not $hasWdk -and (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
             winget install --id Microsoft.WindowsWDK.10.0.26100 --exact --silent `
               --source winget --accept-package-agreements --accept-source-agreements `
               --disable-interactivity
+            $hasWdk = Test-Path $wdkInclude
           }
-          else {
+          if (-not $hasWdk -and (Get-Command choco.exe -ErrorAction SilentlyContinue)) {
             choco install windowsdriverkit10 -y --no-progress
+            $hasWdk = Test-Path $wdkInclude
           }
+          if (-not $hasWdk) {
+            throw 'WDK tidak terpasang; driver wajib dibangun untuk rilis.'
+          }
+          Write-Host "WDK ditemukan: $wdkInclude"
 
       - name: Build driver uji
-        continue-on-error: true
-        shell: powershell
-        run: .\driver\build-driver-ci.ps1 -OutputDir .\driver\out
-
-      - name: Cek driver
-        id: driver
         shell: powershell
         run: |
-          $driverFiles = @('ext4drv.sys', 'ext4drv.inf', 'ext4drv.cer') |
-            ForEach-Object { Join-Path .\driver\out $_ }
-          if (@($driverFiles | Where-Object { Test-Path $_ }).Count -eq 3) {
-            Add-Content -Path $env:GITHUB_ENV -Value 'HAS_DRIVER=1' -Encoding ASCII
-            Add-Content -Path $env:GITHUB_ENV `
-              -Value ('DRIVER_DIR=' + (Resolve-Path .\driver\out).Path) -Encoding ASCII
-            Write-Host 'Driver uji berhasil dibangun.'
+          .\driver\build-driver-ci.ps1 -OutputDir .\driver\out
+          foreach ($name in @('ext4drv.sys', 'ext4drv.inf', 'ext4drv.cer')) {
+            $path = Join-Path .\driver\out $name
+            if (-not (Test-Path $path)) { throw "Output driver tidak lengkap: $path" }
           }
-          else {
-            Add-Content -Path $env:GITHUB_ENV -Value 'HAS_DRIVER=0' -Encoding ASCII
-            Write-Warning 'Driver tidak terbangun; MSI akan berisi aplikasi saja.'
+          Add-Content -Path $env:GITHUB_ENV `
+            -Value ('DRIVER_DIR=' + (Resolve-Path .\driver\out).Path) -Encoding ASCII
+
+      - name: Build aplikasi dengan driver tertanam
+        shell: powershell
+        run: .\app\build-app.ps1 -DriverDir $env:DRIVER_DIR
+
+      - name: Verifikasi aplikasi dan driver tertanam
+        shell: powershell
+        run: |
+          $app = (Resolve-Path .\app\bin\Ext4WinControl.exe).Path
+          $info = Get-Item $app
+          if ($info.Length -lt 100000) {
+            throw "Ext4WinControl.exe terlalu kecil ($($info.Length) byte); resource driver mungkin tidak tertanam."
           }
+          Write-Host "Ext4WinControl.exe: $($info.Length) byte"
 
       - name: Siapkan .NET
         uses: actions/setup-dotnet@v4
@@ -119,19 +125,22 @@ jobs:
       - name: Build MSI
         shell: powershell
         run: |
-          $params = @{
-            Version = $env:VERSION
-            AppExe = (Resolve-Path .\app\bin\Ext4WinControl.exe).Path
-            CleanupExe = (Resolve-Path .\app\bin\Ext4WinCleanup.exe).Path
-            ReadmeFile = (Resolve-Path .\app\README.md).Path
-            LicenseFile = (Resolve-Path .\LICENSE).Path
-            CliExe = (Resolve-Path .\cli\bin\ext4win.exe).Path
-            Output = (Join-Path $PWD.Path "dist\ext4win-Control-$env:VERSION-x64.msi")
-          }
-          if ($env:HAS_DRIVER -eq '1') {
-            $params.DriverDir = $env:DRIVER_DIR
-          }
-          .\installer\build-msi.ps1 @params
+          .\installer\build-msi.ps1 `
+            -Version $env:VERSION `
+            -AppExe (Resolve-Path .\app\bin\Ext4WinControl.exe).Path `
+            -CleanupExe (Resolve-Path .\app\bin\Ext4WinCleanup.exe).Path `
+            -ReadmeFile (Resolve-Path .\app\README.md).Path `
+            -LicenseFile (Resolve-Path .\LICENSE).Path `
+            -CliExe (Resolve-Path .\cli\bin\ext4win.exe).Path `
+            -DriverDir $env:DRIVER_DIR `
+            -Output (Join-Path $PWD.Path "dist\ext4win-Setup-$env:VERSION-x64.msi")
+
+      - name: Build setup EXE
+        shell: powershell
+        run: |
+          .\installer\build-setup.ps1 `
+            -Msi (Resolve-Path ".\dist\ext4win-Setup-$env:VERSION-x64.msi").Path `
+            -Output (Join-Path $PWD.Path "dist\ext4win-Setup-$env:VERSION-x64.exe")
 
       - name: Siapkan paket
         shell: powershell
@@ -139,17 +148,33 @@ jobs:
           New-Item -ItemType Directory -Path dist -Force | Out-Null
           Get-ChildItem .\dist -Filter *.wixpdb -File -ErrorAction SilentlyContinue |
             Remove-Item -Force
-          Copy-Item .\app\bin\Ext4WinControl.exe .\dist\Ext4WinControl.exe -Force
+          Copy-Item .\app\bin\Ext4WinControl.exe .\dist\Ext4WinControl-portable.exe -Force
           Copy-Item .\cli\bin\ext4win.exe .\dist\ext4win.exe -Force
           Copy-Item .\LICENSE .\dist\LICENSE -Force
 
-          if ($env:HAS_DRIVER -eq '1') {
-            $driverFiles = @('ext4drv.sys', 'ext4drv.inf', 'ext4drv.cer') |
-              ForEach-Object { Join-Path $env:DRIVER_DIR $_ }
-            $driverFiles += (Resolve-Path .\LICENSE).Path
-            Compress-Archive -Path $driverFiles `
-              -DestinationPath ".\dist\ext4win-driver-$env:VERSION-x64.zip" -Force
+          $driverFiles = @('ext4drv.sys', 'ext4drv.inf', 'ext4drv.cer') |
+            ForEach-Object { Join-Path $env:DRIVER_DIR $_ }
+          $driverFiles += (Resolve-Path .\LICENSE).Path
+          Compress-Archive -Path $driverFiles `
+            -DestinationPath ".\dist\ext4win-driver-$env:VERSION-x64.zip" -Force
+
+          # Paket portable lengkap: EXE + CLI + folder driver. Aplikasi juga
+          # membawa driver tertanam, tetapi folder ini berguna untuk instalasi
+          # manual/audit.
+          $portable = Join-Path $PWD.Path 'dist\portable'
+          New-Item -ItemType Directory -Path $portable -Force | Out-Null
+          Copy-Item .\app\bin\Ext4WinControl.exe (Join-Path $portable 'Ext4WinControl.exe') -Force
+          Copy-Item .\cli\bin\ext4win.exe (Join-Path $portable 'ext4win.exe') -Force
+          Copy-Item .\app\README.md (Join-Path $portable 'README.md') -Force
+          Copy-Item .\LICENSE (Join-Path $portable 'LICENSE') -Force
+          $portableDriver = Join-Path $portable 'driver'
+          New-Item -ItemType Directory -Path $portableDriver -Force | Out-Null
+          foreach ($name in @('ext4drv.sys', 'ext4drv.inf', 'ext4drv.cer')) {
+            Copy-Item (Join-Path $env:DRIVER_DIR $name) (Join-Path $portableDriver $name) -Force
           }
+          Compress-Archive -Path (Join-Path $portable '*') `
+            -DestinationPath ".\dist\ext4win-portable-$env:VERSION-x64.zip" -Force
+          Remove-Item $portable -Recurse -Force
 
           $files = Get-ChildItem .\dist -File |
             Where-Object { $_.Name -ne 'SHA256SUMS.txt' } |

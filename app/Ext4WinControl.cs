@@ -100,6 +100,7 @@ namespace Ext4Win.Control
         private bool _loadingPolicy;
         private bool _updatingVolumes;
         private bool _busy;
+        private bool _setupPrompted;
 
         public MainForm()
         {
@@ -110,7 +111,7 @@ namespace Ext4Win.Control
             Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
             AutoScaleMode = AutoScaleMode.Font;
             BuildUi();
-            Shown += delegate { RefreshAll(); };
+            Shown += delegate { RefreshAll(); OfferFirstRunSetup(); };
             FormClosing += MainFormClosing;
         }
 
@@ -444,6 +445,79 @@ namespace Ext4Win.Control
         private void RefreshStatusClick(object sender, EventArgs e)
         {
             RefreshAll();
+        }
+
+        // EXE portable dari rilis tidak punya folder driver di sebelahnya.
+        // Driver dibundel sebagai resource; tawarkan setup sekali agar
+        // pengguna tidak berakhir di panel kosong tanpa ext4drv.sys.
+        private void OfferFirstRunSetup()
+        {
+            if (_setupPrompted || _busy) return;
+            _setupPrompted = true;
+            if (ServiceExists()) return;
+
+            string source = _driverPath.Text.Trim();
+            if (source.Length == 0 || !File.Exists(source))
+            {
+                SetStatus("Driver ext4drv belum terpasang dan file .sys tidak ditemukan.");
+                return;
+            }
+            if (SetupPromptDisabled()) return;
+
+            DialogResult answer = MessageBox.Show(
+                "Driver ext4drv belum terpasang.\n\n" +
+                "File driver sudah tersedia di aplikasi ini:\n" + source + "\n\n" +
+                "Jalankan Setup Otomatis sekarang?\n\n" +
+                "Setup akan mengaktifkan test signing bila perlu (perlu reboot), " +
+                "mengimpor sertifikat uji, menyalin driver ke " +
+                Path.Combine(DataDir, "driver") +
+                ", dan membuat service ext4drv.\n\n" +
+                "Hanya lakukan pada VM/komputer uji.",
+                "Setup ext4win", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer == DialogResult.Yes)
+            {
+                AutomaticSetup(null, EventArgs.Empty);
+            }
+            else
+            {
+                DisableSetupPrompt();
+                SetStatus("Driver belum terpasang. Klik Setup Otomatis di tab Status kapan saja.");
+            }
+        }
+
+        private static bool SetupPromptDisabled()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(
+                    @"Software\ext4win\Control"))
+                {
+                    if (key == null) return false;
+                    object value = key.GetValue("SkipSetupPrompt");
+                    return value is int && (int)value != 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void DisableSetupPrompt()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.LocalMachine.CreateSubKey(
+                    @"Software\ext4win\Control"))
+                {
+                    if (key != null)
+                        key.SetValue("SkipSetupPrompt", 1, RegistryValueKind.DWord);
+                }
+            }
+            catch
+            {
+                // Preferensi opsional; jangan gagalkan aplikasi.
+            }
         }
 
         // ------------------------------------------------------------ service
@@ -2250,7 +2324,53 @@ namespace Ext4Win.Control
             }
 
             string installed = Path.Combine(DataDir, @"driver\ext4drv.sys");
-            return File.Exists(installed) ? installed : "";
+            if (File.Exists(installed)) return installed;
+            return ExtractEmbeddedDriver();
+        }
+
+        // Build rilis membundel ext4drv.sys/.inf/.cer ke dalam EXE. Ekstrak ke
+        // %ProgramData%\ext4win\driver supaya Setup Otomatis dan service bisa
+        // memakai path yang stabil tanpa folder driver eksternal.
+        private static string ExtractEmbeddedDriver()
+        {
+            try
+            {
+                System.Reflection.Assembly assembly =
+                    System.Reflection.Assembly.GetExecutingAssembly();
+                using (Stream system = assembly.GetManifestResourceStream("ext4drv.sys"))
+                {
+                    if (system == null) return "";
+                    string directory = Path.Combine(DataDir, "driver");
+                    Directory.CreateDirectory(directory);
+                    string destination = Path.Combine(directory, "ext4drv.sys");
+                    using (FileStream file = File.Create(destination))
+                    {
+                        system.CopyTo(file);
+                    }
+                    ExtractEmbeddedFile(assembly, "ext4drv.inf",
+                        Path.Combine(directory, "ext4drv.inf"));
+                    ExtractEmbeddedFile(assembly, "ext4drv.cer",
+                        Path.Combine(directory, "ext4drv.cer"));
+                    return destination;
+                }
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        private static void ExtractEmbeddedFile(System.Reflection.Assembly assembly,
+            string name, string destination)
+        {
+            using (Stream source = assembly.GetManifestResourceStream(name))
+            {
+                if (source == null) return;
+                using (FileStream file = File.Create(destination))
+                {
+                    source.CopyTo(file);
+                }
+            }
         }
 
         private void BrowseDriver(object sender, EventArgs e)

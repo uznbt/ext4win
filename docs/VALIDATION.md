@@ -22,7 +22,7 @@ native saat ini. Tidak ada klaim untuk pengujian yang belum dilakukan.
 
 - Linux: GCC, `mke2fs`, `e2fsck`, `dd`.
 - Windows: GitHub Actions `windows-2022`, MSVC 2022, PowerShell 5.1.
-- Versi saat validasi: `0.2.1`.
+- Versi saat validasi: `0.2.2`.
 
 ## Build CLI
 
@@ -41,7 +41,7 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror \
 Windows:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1 -Version 0.2.1
+powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1 -Version 0.2.2
 ```
 
 CI run `47551125984` menyelesaikan build MSVC tanpa warning, menjalankan smoke
@@ -115,7 +115,8 @@ direncanakan ada di [`ROADMAP.md`](ROADMAP.md).
 
 ## MSI dan aplikasi
 
-- CI membangun `ext4win-Control-<versi>-x64.msi`.
+- CI membangun `ext4win-Setup-<versi>-x64.msi` dan bootstrapper
+  `ext4win-Setup-<versi>-x64.exe` yang membawa MSI di dalamnya.
 - `ext4win.exe` tercatat di File table MSI dan ikut aset rilis beserta
   `SHA256SUMS.txt`.
 - Install, uninstall, dan integrasi aplikasi kontrol dengan driver belum diuji

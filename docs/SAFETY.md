@@ -196,11 +196,11 @@ bcdedit /set testsigning on
 # reboot
 ```
 
-Setelah reboot, pasang sertifikat dan driver lewat `Ext4WinControl.exe`, lalu
-lakukan validasi manual pada VHD/VM sesuai
-[`../driver/README.md`](../driver/README.md). Jangan aktifkan test signing di
-mesin produksi. Secure Boot harus nonaktif (atau kebijakan test signing khusus)
-agar driver uji bisa dimuat.
+Setelah reboot, pasang sertifikat dan driver lewat `Ext4WinControl.exe` (setup
+EXE/MSI) atau `Ext4WinControl-portable.exe`, lalu lakukan validasi manual pada
+VHD/VM sesuai [`../driver/README.md`](../driver/README.md). Jangan aktifkan test
+signing di mesin produksi. Secure Boot harus nonaktif (atau kebijakan test
+signing khusus) agar driver uji bisa dimuat.
 
 ## Lisensi & patent
 

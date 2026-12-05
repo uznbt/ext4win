@@ -44,20 +44,34 @@ dan driver kernel tersedia untuk mount dan integrasi Windows.
 
 ## Mulai cepat
 
-### Installer MSI
+### Installer (EXE)
 
-Unduh dari [rilis terbaru](https://github.com/uznbt/ext4win/releases/latest),
-lalu jalankan:
+Unduh `ext4win-Setup-0.2.2-x64.exe` dari
+[rilis terbaru](https://github.com/uznbt/ext4win/releases/latest), lalu
+double-click. EXE adalah bootstrapper yang membuka wizard instalasi MSI dan
+memasang:
+
+- `Ext4WinControl.exe` + `Ext4WinCleanup.exe`;
+- `ext4win.exe` (CLI native);
+- `driver\ext4drv.sys`, `driver\ext4drv.inf`, `driver\ext4drv.cer`;
+- README, LICENSE, shortcut Start Menu dan Desktop, serta entri di
+  **Settings > Apps**.
+
+Setelah instalasi, buka **ext4win Control**. Saat pertama dijalankan, aplikasi
+menawarkan **Setup ext4win** untuk mengaktifkan test signing (perlu reboot),
+mengimpor sertifikat uji, dan membuat service `ext4drv`. Driver hanya untuk
+VM/komputer uji atau VHD disposable.
+
+Alternatif MSI (tanpa bootstrapper):
 
 ```powershell
-msiexec /i ext4win-Control-0.2.1-x64.msi
+msiexec /i ext4win-Setup-0.2.2-x64.msi
 ```
 
-MSI memasang `Ext4WinControl.exe`, `ext4win.exe`, README, dan LICENSE ke
-`%ProgramFiles%\ext4win`, membuat shortcut Start Menu dan Desktop, serta
-mendaftarkannya di **Settings > Apps**. Driver uji ikut disalin bila tersedia;
-buka aplikasi lalu klik **Setup Otomatis** untuk mengaktifkan test signing,
-mengimpor sertifikat, dan membuat service.
+`Ext4WinControl-portable.exe` juga membawa driver tertanam, tetapi aset itu
+tidak mendaftarkan aplikasi di Windows. Pakai paket
+`ext4win-portable-0.2.2-x64.zip` bila ingin aplikasi + CLI + folder `driver\`
+tanpa instalasi.
 
 ### Portable CLI
 
@@ -88,8 +102,8 @@ dipasang untuk memakainya.
 | PowerShell 5.1+ | Build, instalasi MSI, dan skrip proyek |
 | VS2022 Build Tools (C++) | Build `ext4win.exe` dari sumber |
 | .NET Framework 4.x | Build aplikasi WinForms (`csc.exe`) |
-| WDK 10.0.26100 | Build driver kernel (opsional) |
-| WiX Toolset 6.0.2 | Build MSI (opsional) |
+| WDK 10.0.26100 | Build driver kernel (wajib untuk rilis) |
+| WiX Toolset 6.0.2 | Build MSI dan setup EXE (wajib untuk rilis) |
 
 Pengguna rilis tidak membutuhkan compiler, .NET, atau runtime lain untuk
 menjalankan CLI.
@@ -246,7 +260,7 @@ Prasyarat: Windows + VS2022 Build Tools dengan komponen **Desktop development
 with C++**. Tidak perlu CMake atau NuGet.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1 -Version 0.2.1
+powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1 -Version 0.2.2
 ```
 
 Output default: `cli\bin\ext4win.exe`.
@@ -271,26 +285,35 @@ gcc -std=c11 -O2 -Wall -Wextra -D_FILE_OFFSET_BITS=64 -D_POSIX_C_SOURCE=200809L 
 ## GUI, driver, dan MSI
 
 - **`Ext4WinControl.exe`** — panel WinForms untuk service driver, scan volume,
-  mount, policy tulis, dan uninstall. Sumber: [`app/`](app/).
+  mount, policy tulis, dan uninstall. Sumber: [`app/`](app/). Build rilis
+  membundel driver ke dalam EXE dan mengekstraknya ke
+  `%ProgramData%\ext4win\driver` saat pertama dijalankan.
 - **`ext4drv.sys`** — driver kernel WDM eksperimental. Build + signing sudah
   berhasil; validasi runtime kernel masih pending. Sumber: [`driver/`](driver/).
-- **MSI** — dibangun dengan WiX v6 dari `installer/Product.wxs`. CI selalu
-  membangun dan memasukkan `ext4win.exe` ke dalam MSI.
+- **MSI + setup EXE** — dibangun dengan WiX v6 dari `installer/Product.wxs`.
+  CI selalu membangun driver, memasukkannya ke MSI, lalu membungkus MSI ke
+  `ext4win-Setup-<versi>-x64.exe`.
 
 Build MSI lokal:
 
 ```powershell
 dotnet tool install --global wix --version 6.0.2
 powershell -ExecutionPolicy Bypass -File installer\build-msi.ps1 `
-  -Version 0.2.1 `
+  -Version 0.2.2 `
   -AppExe app\bin\Ext4WinControl.exe `
   -CleanupExe app\bin\Ext4WinCleanup.exe `
   -ReadmeFile app\README.md `
   -LicenseFile LICENSE `
-  -CliExe cli\bin\ext4win.exe
+  -CliExe cli\bin\ext4win.exe `
+  -DriverDir driver\out
+
+powershell -ExecutionPolicy Bypass -File installer\build-setup.ps1 `
+  -Msi dist\ext4win-Setup-0.2.2-x64.msi `
+  -Output dist\ext4win-Setup-0.2.2-x64.exe
 ```
 
-Tambahkan `-DriverDir driver\out` bila driver ikut dipaketkan.
+Aplikasi harus dibangun dengan `-DriverDir driver\out` agar `ext4drv.sys`,
+`ext4drv.inf`, dan `ext4drv.cer` tertanam di EXE.
 
 ## Status
 
@@ -356,17 +379,20 @@ image/partisi yang sama dari Linux.
 
 ## Rilis
 
-Workflow `.github/workflows/release.yml` membangun aplikasi, CLI native, driver
-opsional, MSI, dan checksum SHA-256. Aset rilis:
+Workflow `.github/workflows/release.yml` membangun aplikasi, CLI native, dan
+driver uji secara wajib, lalu menghasilkan MSI, setup EXE, dan checksum
+SHA-256. Aset rilis:
 
-- `ext4win-Control-<versi>-x64.msi`;
-- `Ext4WinControl.exe`;
-- `ext4win.exe`;
-- `ext4win-driver-<versi>-x64.zip` (bila driver berhasil dibangun);
+- `ext4win-Setup-<versi>-x64.exe` — bootstrapper satu klik (disarankan);
+- `ext4win-Setup-<versi>-x64.msi` — paket MSI;
+- `Ext4WinControl-portable.exe` — aplikasi portable dengan driver tertanam;
+- `ext4win-portable-<versi>-x64.zip` — aplikasi + CLI + folder `driver\`;
+- `ext4win.exe` — CLI native;
+- `ext4win-driver-<versi>-x64.zip` — driver uji + INF + sertifikat;
 - `LICENSE`;
 - `SHA256SUMS.txt`.
 
-Tag rilis hanya dibuat atas permintaan eksplisit. Version saat ini `0.2.1`.
+Tag rilis hanya dibuat atas permintaan eksplisit. Versi saat ini `0.2.2`.
 
 ## Lisensi
 

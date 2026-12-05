@@ -12,7 +12,8 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Output = ''
+    [string]$Output = '',
+    [string]$DriverDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,6 +50,25 @@ if ($outDir) {
 }
 $cleanupOutput = Join-Path $outDir 'Ext4WinCleanup.exe'
 
+# Driver uji dibundel ke dalam EXE supaya build portable bisa dipakai tanpa
+# menyalin folder driver terpisah. App akan mengekstraknya ke
+# %ProgramData%\ext4win\driver saat pertama kali dijalankan.
+$resourceArgs = @()
+if ($DriverDir) {
+    $driverFull = [IO.Path]::GetFullPath((Resolve-Path $DriverDir).Path)
+    foreach ($name in @('ext4drv.sys', 'ext4drv.inf', 'ext4drv.cer')) {
+        $path = Join-Path $driverFull $name
+        if (-not (Test-Path $path)) {
+            throw "File driver tidak ditemukan: $path"
+        }
+        $resourceArgs += "/resource:$path,$name"
+    }
+    Write-Host "Driver dibundel ke aplikasi dari $driverFull"
+}
+else {
+    Write-Host 'Driver tidak dibundel; aplikasi hanya mencari file di sekitar EXE.'
+}
+
 Write-Host "Compiling $source ..."
 $cscArgs = @(
     '/nologo',
@@ -62,9 +82,10 @@ $cscArgs = @(
     '/reference:System.Drawing.dll',
     '/reference:System.Windows.Forms.dll',
     '/reference:System.ServiceProcess.dll',
-    '/reference:System.Management.dll',
-    $source
+    '/reference:System.Management.dll'
 )
+$cscArgs += $resourceArgs
+$cscArgs += $source
 
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) {

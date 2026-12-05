@@ -24,6 +24,8 @@ typedef struct _EXT4_VCB {
     ERESOURCE               VcbResource;
     LIST_ENTRY              FcbList;
     ULONG                   OpenCount;
+    PFILE_OBJECT            VolumeLockFileObject;
+    ULONG                   VolumeLockCount;
     ULONG                   SectorSize;
     BOOLEAN                 ReadOnly;
     BOOLEAN                 NeedsRecovery;
@@ -57,6 +59,7 @@ typedef struct _EXT4_CCB {
     UNICODE_STRING              SearchPattern;
     BOOLEAN                     DeleteOnClose;
     BOOLEAN                     ShareAccessRemoved;
+    BOOLEAN                     IsVolumeOpen;
 } EXT4_CCB, *PEXT4_CCB;
 
 /* Prototipe dispatch IRP */

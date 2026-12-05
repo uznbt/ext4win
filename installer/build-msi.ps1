@@ -10,7 +10,7 @@
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File installer\build-msi.ps1 `
-        -Version 0.2.1 `
+        -Version 0.2.2 `
         -AppExe app\bin\Ext4WinControl.exe `
         -CleanupExe app\bin\Ext4WinCleanup.exe `
         -ReadmeFile app\README.md `
@@ -63,7 +63,7 @@ if ($CliExe) {
 }
 
 if (-not $Output) {
-    $Output = Join-Path $repoRoot ('dist\ext4win-Control-{0}-x64.msi' -f $Version)
+    $Output = Join-Path $repoRoot ('dist\ext4win-Setup-{0}-x64.msi' -f $Version)
 }
 $Output = [IO.Path]::GetFullPath($Output)
 $outDir = Split-Path -Parent $Output
