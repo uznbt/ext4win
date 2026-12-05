@@ -62,13 +62,12 @@ $clArgs = @(
     ('/DEXT4WIN_VERSION=\"' + $Version + '\"'),
     ('/I' + (Join-Path $repoRoot 'ext4core\include')),
     ('/I' + $cliDir),
-    ('/Fe:' + $Output),
-    '/link',
-    'shell32.lib'
+    ('/Fe:' + $Output)
 )
 foreach ($source in $sources) {
     $clArgs += $source
 }
+$clArgs += @('/link', 'shell32.lib')
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $clOnPath = Get-Command 'cl.exe' -ErrorAction SilentlyContinue
