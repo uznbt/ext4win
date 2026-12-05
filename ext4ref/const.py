@@ -1,0 +1,162 @@
+"""Konstanta on-disk ext4."""
+
+from __future__ import annotations
+
+# ---------------------------------------------------------------- superblock
+
+EXT4_SUPER_MAGIC = 0xEF53
+EXT4_SUPER_OFFSET = 1024
+EXT4_SUPER_SIZE = 1024
+EXT4_GOOD_OLD_INODE_SIZE = 128
+EXT4_GOOD_OLD_FIRST_INO = 11
+EXT4_ROOT_INO = 2
+EXT4_BOOT_LOADER_INO = 5
+EXT4_JOURNAL_INO = 8
+EXT4_RESIZE_INO = 7
+
+# Status filesystem di superblock (s_state)
+EXT4_VALID_FS = 0x0001
+EXT4_ERROR_FS = 0x0002
+
+# JBD2 (journal) superblock
+JBD2_MAGIC = 0xC03B3998
+JBD2_SUPERBLOCK_V1 = 3
+JBD2_SUPERBLOCK_V2 = 4
+
+# Feature: compat
+COMPAT_DIR_PREALLOC = 0x0001
+COMPAT_IMAGIC_INODES = 0x0002
+COMPAT_HAS_JOURNAL = 0x0004
+COMPAT_EXT_ATTR = 0x0008
+COMPAT_RESIZE_INODE = 0x0010
+COMPAT_DIR_INDEX = 0x0020
+COMPAT_LAZY_BG = 0x0040
+COMPAT_EXCLUDE_INODE = 0x0080
+COMPAT_EXCLUDE_BITMAP = 0x0100
+COMPAT_SPARSE_SUPER2 = 0x0200
+COMPAT_FAST_COMMIT = 0x0400
+COMPAT_STABLE_INODES = 0x0800
+COMPAT_ORPHAN_FILE = 0x1000
+
+# Feature: incompat
+INCOMPAT_COMPRESSION = 0x0001
+INCOMPAT_FILETYPE = 0x0002
+INCOMPAT_RECOVER = 0x0004
+INCOMPAT_JOURNAL_DEV = 0x0008
+INCOMPAT_META_BG = 0x0010
+INCOMPAT_EXTENTS = 0x0040
+INCOMPAT_64BIT = 0x0080
+INCOMPAT_MMP = 0x0100
+INCOMPAT_FLEX_BG = 0x0200
+INCOMPAT_EA_INODE = 0x0400
+INCOMPAT_DIRDATA = 0x1000
+INCOMPAT_CSUM_SEED = 0x2000
+INCOMPAT_LARGEDIR = 0x4000
+INCOMPAT_INLINE_DATA = 0x8000
+INCOMPAT_ENCRYPT = 0x10000
+INCOMPAT_CASEFOLD = 0x20000
+
+# Feature: ro_compat
+RO_COMPAT_SPARSE_SUPER = 0x0001
+RO_COMPAT_LARGE_FILE = 0x0002
+RO_COMPAT_BTREE_DIR = 0x0004
+RO_COMPAT_HUGE_FILE = 0x0008
+RO_COMPAT_GDT_CSUM = 0x0010
+RO_COMPAT_DIR_NLINK = 0x0020
+RO_COMPAT_EXTRA_ISIZE = 0x0040
+RO_COMPAT_QUOTA = 0x0100
+RO_COMPAT_BIGALLOC = 0x0200
+RO_COMPAT_METADATA_CSUM = 0x0400
+RO_COMPAT_REPLICA = 0x0800
+RO_COMPAT_READONLY = 0x1000
+RO_COMPAT_PROJECT = 0x2000
+RO_COMPAT_VERITY = 0x8000
+RO_COMPAT_ORPHAN_PRESENT = 0x10000
+
+# ---------------------------------------------------------------- inode
+
+EXT4_EXTENTS_FL = 0x00080000
+EXT4_INDEX_FL = 0x00001000
+EXT4_INLINE_DATA_FL = 0x10000000
+EXT4_HUGE_FILE_FL = 0x00040000
+EXT4_EA_INODE_FL = 0x00200000
+EXT4_ENCRYPT_FL = 0x00000800
+
+S_IFMT = 0xF000
+S_IFSOCK = 0xC000
+S_IFLNK = 0xA000
+S_IFREG = 0x8000
+S_IFBLK = 0x6000
+S_IFDIR = 0x4000
+S_IFCHR = 0x2000
+S_IFIFO = 0x1000
+
+# ---------------------------------------------------------------- directory
+
+FT_UNKNOWN = 0
+FT_REG_FILE = 1
+FT_DIR = 2
+FT_CHRDEV = 3
+FT_BLKDEV = 4
+FT_FIFO = 5
+FT_SOCK = 6
+FT_SYMLINK = 7
+
+DIR_ENTRY_MIN_LEN = 8
+DX_HASH_HALF_MD4 = 1
+DX_HASH_TEA = 2
+DX_HASH_LEGACY = 3
+DX_HASH_HALF_MD4_UNSIGNED = 4
+DX_HASH_TEA_UNSIGNED = 5
+
+# ---------------------------------------------------------------- extent
+
+EXT4_EXT_MAGIC = 0xF30A
+EXT4_MAX_EXTENT_DEPTH = 5
+
+# ---------------------------------------------------------------- misc
+
+EXT4_LINK_MAX = 65000
+EXT4_NDIR_BLOCKS = 12
+EXT4_IND_BLOCK = 12
+EXT4_DIND_BLOCK = 13
+EXT4_TIND_BLOCK = 14
+EXT4_N_BLOCKS = 15
+EXT4_BLOCK_SIZE_MIN = 1024
+EXT4_BLOCK_SIZE_MAX = 65536
+EXT4_MAX_BLOCK_LOG_SIZE = 6
+
+FILE_TYPE_BY_MODE = {
+    S_IFREG: FT_REG_FILE,
+    S_IFDIR: FT_DIR,
+    S_IFCHR: FT_CHRDEV,
+    S_IFBLK: FT_BLKDEV,
+    S_IFIFO: FT_FIFO,
+    S_IFSOCK: FT_SOCK,
+    S_IFLNK: FT_SYMLINK,
+}
+
+
+def mode_to_type(mode: int) -> int:
+    return FILE_TYPE_BY_MODE.get(mode & S_IFMT, FT_UNKNOWN)
+
+
+def mode_to_str(mode: int) -> str:
+    """Representasi mirip `ls -l` (tanpa ACL/xattr)."""
+    t = mode & S_IFMT
+    kind = {
+        S_IFREG: "-",
+        S_IFDIR: "d",
+        S_IFLNK: "l",
+        S_IFCHR: "c",
+        S_IFBLK: "b",
+        S_IFIFO: "p",
+        S_IFSOCK: "s",
+    }.get(t, "?")
+    bits = ""
+    for shift in (6, 3, 0):
+        v = (mode >> shift) & 0b111
+        bits += "r" if v & 4 else "-"
+        bits += "w" if v & 2 else "-"
+        bits += "x" if v & 1 else "-"
+    return kind + bits

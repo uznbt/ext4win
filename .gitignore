@@ -1,0 +1,34 @@
+# Backup dan image besar (jangan pernah di-commit)
+/backups/
+/demo.ext4
+*.bin
+*.img
+*.vhd
+*.vhdx
+
+# Output build driver (MSBuild/WDK)
+/driver/x64/
+/driver/build/
+*.obj
+*.sys
+*.pdb
+*.ilk
+*.lib
+*.exp
+*.cat
+*.cer
+*.tlog
+*.lastbuildstate
+*.FileListAbsolute.txt
+*.recipe
+
+# Output aplikasi kontrol
+/app/bin/
+
+# Artefak test / Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+/tests/*.exe
+*.log

@@ -1,0 +1,71 @@
+#requires -Version 3.0
+<#
+.SYNOPSIS
+    Build aplikasi kontrol ext4win (WinForms, .NET Framework 4.x).
+
+.DESCRIPTION
+    Hanya membutuhkan csc.exe dari .NET Framework yang sudah ada di Windows
+    10/11. Tidak perlu Visual Studio.
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File app\build-app.ps1
+#>
+[CmdletBinding()]
+param(
+    [string]$Output = ''
+)
+
+$ErrorActionPreference = 'Stop'
+$appDir = $PSScriptRoot
+$source = Join-Path $appDir 'Ext4WinControl.cs'
+$manifest = Join-Path $appDir 'app.manifest'
+
+if (-not (Test-Path $source)) {
+    throw "Sumber tidak ditemukan: $source"
+}
+if (-not (Test-Path $manifest)) {
+    throw "Manifest tidak ditemukan: $manifest"
+}
+
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path $csc)) {
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
+}
+if (-not (Test-Path $csc)) {
+    throw "csc.exe .NET Framework 4.x tidak ditemukan."
+}
+
+if (-not $Output) {
+    $Output = Join-Path $appDir 'bin\Ext4WinControl.exe'
+}
+$Output = [IO.Path]::GetFullPath($Output)
+$outDir = Split-Path -Parent $Output
+if ($outDir) {
+    New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+}
+
+Write-Host "Compiling $source ..."
+$cscArgs = @(
+    '/nologo',
+    '/target:winexe',
+    '/platform:anycpu',
+    '/optimize+',
+    "/out:$Output",
+    "/win32manifest:$manifest",
+    '/reference:System.dll',
+    '/reference:System.Core.dll',
+    '/reference:System.Drawing.dll',
+    '/reference:System.Windows.Forms.dll',
+    '/reference:System.ServiceProcess.dll',
+    '/reference:System.Management.dll',
+    $source
+)
+
+& $csc @cscArgs
+if ($LASTEXITCODE -ne 0) {
+    throw "Kompilasi gagal (exit $LASTEXITCODE)."
+}
+
+Write-Host ""
+Write-Host "OK: $Output" -ForegroundColor Green
+Write-Host "Jalankan sebagai Administrator (UAC akan muncul)."

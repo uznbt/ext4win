@@ -1,0 +1,49 @@
+; ============================================================================
+;  ext4drv.inf - TEMPLATE, belum diuji.
+;  Sesuaikan ClassGuid, DriverVer, dan CatalogFile saat project WDK dibuat.
+; ============================================================================
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Volume
+ClassGuid   = {71A27CDD-812A-11D0-BEC7-08002BE2092F}
+Provider    = %ProviderName%
+DriverVer   = 10/26/2026,1.0.0.0
+CatalogFile = ext4drv.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+ext4drv.sys = 1,,
+
+[Manufacturer]
+%ProviderName% = Ext4Win, NTamd64
+
+[Ext4Win.NTamd64]
+%ServiceDesc% = Ext4Win_Install, ROOT\ext4drv
+
+[Ext4Win_Install]
+CopyFiles = Ext4Win_CopyFiles
+
+[Ext4Win_CopyFiles]
+ext4drv.sys
+
+[Ext4Win_Install.Services]
+AddService = ext4drv, 0x00000002, Ext4Win_ServiceInstall
+
+[Ext4Win_ServiceInstall]
+DisplayName    = %ServiceDesc%
+ServiceType    = 2                  ; SERVICE_FILE_SYSTEM_DRIVER
+StartType      = 3                  ; SERVICE_DEMAND_START
+ErrorControl   = 1
+ServiceBinary  = %12%\ext4drv.sys
+
+[Strings]
+ProviderName = "ext4win project"
+DiskName     = "ext4drv installation media"
+ServiceDesc  = "ext4 filesystem driver for Windows"
