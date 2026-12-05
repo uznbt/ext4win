@@ -37,6 +37,7 @@ $exeSource = Join-Path $appDir 'bin\Ext4WinControl.exe'
 $exeDest = Join-Path $installDir 'Ext4WinControl.exe'
 $uninstallSource = Join-Path $appDir 'uninstall.ps1'
 $uninstallDest = Join-Path $installDir 'uninstall.ps1'
+$licenseSource = Join-Path $repoRoot 'LICENSE'
 $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ext4win'
 
 if ($DriverPath) {
@@ -133,6 +134,9 @@ if (-not (Test-Administrator)) {
 if (-not (Test-Path $uninstallSource)) {
     throw "Script uninstall tidak ditemukan: $uninstallSource"
 }
+if (-not (Test-Path $licenseSource)) {
+    throw "Lisensi tidak ditemukan: $licenseSource"
+}
 
 if (-not (Test-Path $exeSource)) {
     Write-Host 'Ext4WinControl.exe belum ada; menjalankan build-app.ps1...'
@@ -148,6 +152,7 @@ Write-Host "Memasang ext4win Control ke $installDir ..."
 New-Item -ItemType Directory -Path $installDir -Force | Out-Null
 Copy-Item -Path $exeSource -Destination $exeDest -Force
 Copy-Item -Path $uninstallSource -Destination $uninstallDest -Force
+Copy-Item -Path $licenseSource -Destination (Join-Path $installDir 'LICENSE') -Force
 
 $shell = New-Object -ComObject WScript.Shell
 $startMenuDir = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'ext4win'

@@ -48,8 +48,9 @@ Manifest meminta `requireAdministrator`, jadi Windows akan menampilkan UAC.
 
 ## Instalasi otomatis (Windows Settings)
 
-Installer menyalin aplikasi ke `%ProgramFiles%\ext4win`, membuat shortcut Start
-Menu, dan mendaftarkan `ext4win Control` di **Settings > Apps > Installed apps**:
+Installer menyalin aplikasi dan LICENSE ke `%ProgramFiles%\ext4win`, membuat
+shortcut Start Menu, dan mendaftarkan `ext4win Control` di
+**Settings > Apps > Installed apps**:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File app\install.ps1
@@ -85,8 +86,8 @@ Release GitHub juga menyediakan MSI per-machine:
 msiexec /i ext4win-Control-0.2.1-x64.msi
 ```
 
-MSI memasang `Ext4WinControl.exe`, `Ext4WinCleanup.exe`, README, shortcut Start
-Menu/Desktop, dan — jika paketnya menyertakan driver — file
+MSI memasang `Ext4WinControl.exe`, `Ext4WinCleanup.exe`, README, LICENSE,
+shortcut Start Menu/Desktop, dan — jika paketnya menyertakan driver — file
 `driver\ext4drv.sys`, `ext4drv.inf`, dan `ext4drv.cer` di bawah
 `%ProgramFiles%\ext4win`. MSI tidak mengaktifkan test signing dan tidak membuat
 service; buka aplikasi lalu klik **Setup Otomatis**. Driver dipasang sebagai

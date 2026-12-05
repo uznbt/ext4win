@@ -111,6 +111,7 @@ jobs:
             AppExe = (Resolve-Path .\app\bin\Ext4WinControl.exe).Path
             CleanupExe = (Resolve-Path .\app\bin\Ext4WinCleanup.exe).Path
             ReadmeFile = (Resolve-Path .\app\README.md).Path
+            LicenseFile = (Resolve-Path .\LICENSE).Path
             Output = (Join-Path $PWD.Path "dist\ext4win-Control-$env:VERSION-x64.msi")
           }
           if ($env:HAS_DRIVER -eq '1') {
@@ -125,10 +126,12 @@ jobs:
           Get-ChildItem .\dist -Filter *.wixpdb -File -ErrorAction SilentlyContinue |
             Remove-Item -Force
           Copy-Item .\app\bin\Ext4WinControl.exe .\dist\Ext4WinControl.exe -Force
+          Copy-Item .\LICENSE .\dist\LICENSE -Force
 
           if ($env:HAS_DRIVER -eq '1') {
             $driverFiles = @('ext4drv.sys', 'ext4drv.inf', 'ext4drv.cer') |
               ForEach-Object { Join-Path $env:DRIVER_DIR $_ }
+            $driverFiles += (Resolve-Path .\LICENSE).Path
             Compress-Archive -Path $driverFiles `
               -DestinationPath ".\dist\ext4win-driver-$env:VERSION-x64.zip" -Force
           }

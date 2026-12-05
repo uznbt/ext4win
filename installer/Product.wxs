@@ -57,6 +57,9 @@
       <Component Id="ReadmeComponent" Guid="{e8053a99-cf7b-40df-b49b-e684939b102d}">
         <File Id="ReadmeFile" Source="$(var.ReadmeFile)" KeyPath="yes" />
       </Component>
+      <Component Id="LicenseComponent" Guid="{9836d289-2838-4e5f-91d8-98eaeec01461}">
+        <File Id="LicenseFile" Source="$(var.LicenseFile)" KeyPath="yes" />
+      </Component>
     </ComponentGroup>
   </Fragment>
 

@@ -1,55 +1,157 @@
-# ext4win — Driver & Utilitas Filesystem ext4 untuk Windows
+<div align="center">
 
-Proyek ini menyediakan akses **baca/tulis partisi ext4 dari Windows**.
+<img src="docs/assets/banner.svg" alt="ext4win — ext4 filesystem access for Windows" width="100%">
 
-> **Status Saat Ini:**
-> - **M0 & M1 (engine userspace Python): selesai & teruji** - seluruh suite
->   **138 test OK** (~360 detik).
-> - **Akses partisi Linux asli: sudah divalidasi baca/tulis** pada partisi ext4
->   nyata (CachyOS, 40,2 GB, `metadata_csum` + `64bit` + journal bersih).
->   File uji ditulis ke partisi asli, dibaca balik, dan seluruh checksum
->   metadata diverifikasi. Detail: [`docs/VALIDATION.md`](docs/VALIDATION.md).
->   **`e2fsck -fn` sudah dijalankan secara valid** dari initramfs CachyOS
->   sebelum root di-mount (2026-10-27): kelima pass selesai tanpa error
->   konsistensi. Ada satu saran optimasi extent tree pada inode 2273492 di
->   luar area tulis ext4win. Helper:
->   [`scripts/cachyos-fsck-boot.sh`](scripts/cachyos-fsck-boot.sh). Kedua file
->   uji sudah dihapus (diverifikasi 2026-10-29 lewat mount read-only).
-> - **Akses tanpa Administrator (broker service): selesai & tervalidasi** —
->   service `ext4win-broker` berjalan sebagai `LocalSystem` dan melayani
->   baca/tulis lewat named pipe. Setelah satu kali instalasi/UAC, semua perintah
->   `ext4ref ... --broker` berjalan sebagai user biasa. Detail dan batas
->   keamanan: [`broker/README.md`](broker/README.md).
-> - **Mount read-only di File Explorer (WinFsp): selesai & tervalidasi** —
->   WinFsp 2.1.25156 (driver kernel bertanda tangan) + adapter `ext4ref`
->   menampilkan partisi CachyOS sebagai drive Windows (`Z:`) tanpa
->   Administrator. Browse direktori, baca file, dan copy ke Windows berhasil;
->   semua operasi tulis ditolak `STATUS_MEDIA_WRITE_PROTECTED`.
->   Launcher: [`scripts/ext4win-winfsp.cmd`](scripts/ext4win-winfsp.cmd).
-> - **M2 (engine C `ext4core` + driver kernel WDM read-only): build + signing
->   selesai (2026-11-02), runtime belum divalidasi** — WDK 10.0.26100 + VS2022
->   Build Tools sudah terpasang; `ext4drv.sys` dan katalog test-signed berhasil
->   dibangun. Mount kernel belum pernah dijalankan karena test signing, reboot,
->   dan VHD scratch/VM belum tersedia.
-> - **M3 (driver kernel read/write): implementasi + validasi user-mode selesai;
->   validasi kernel belum** — replay JBD2 sudah diimplementasi dan diuji di
->   engine C; hardlink, symlink, dan file > 4 GiB sudah
->   diimplementasi/diuji di engine C; driver mendukung `FileLinkInformation`
->   (hardlink path absolut dan relatif) dan mengekspos symlink sebagai reparse
->   point (`FSCTL_GET_REPARSE_POINT`). `mklink` kini bisa membuat symlink file lewat
->   `FSCTL_SET_REPARSE_POINT` (tag `IO_REPARSE_TAG_SYMLINK`), sementara
->   `FSCTL_DELETE_REPARSE_POINT` mengubahnya kembali menjadi file kosong.
->   `CreateFile` biasa (tanpa `FILE_OPEN_REPARSE_POINT`) mengikuti symlink lewat
->   `STATUS_REPARSE`, jadi baca/tulis menuju target seperti Windows asli.
->   Symlink pada komponen tengah path (mis. `dirlink\file.txt`) diikuti oleh
->   resolver engine, termasuk target relatif/absolut dan `..`, juga pada
->   tujuan rename/hardlink. `mklink /D` mengubah direktori kosong menjadi
->   symlink pada inode yang sama. Target lintas volume belum didukung.
->   **Replay dan commit JBD2 sudah diimplementasi dan diuji user-mode**
->   (superblock v1/v2, tag 32/64-bit, checksum v2/v3, revoke, escape,
->   wrap-around, transaksi multi-descriptor). Metadata ditulis lewat transaksi
->   JBD2; blok data file memakai ordered mode. Validasi runtime kernel masih
->   pending.
+# ext4win
+
+**Akses filesystem ext4 dari Windows — userspace, broker, WinFsp, dan driver kernel.**
+
+<a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
+<a href="#menjalankan-unit-test"><img alt="Tests: 138 passing" src="https://img.shields.io/badge/tests-138%20passing-brightgreen.svg"></a>
+<a href="#mulai-cepat"><img alt="Platform: Windows 10/11 x64" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4.svg"></a>
+<a href="#mulai-cepat"><img alt="Python 3.11" src="https://img.shields.io/badge/python-3.11-3776AB.svg"></a>
+<a href="https://github.com/uznbt/ext4win/releases"><img alt="Release" src="https://img.shields.io/github/v/release/uznbt/ext4win?label=release&amp;color=3fb950"></a>
+
+[Instalasi](#mulai-cepat) · [Status](#status) · [Daftar isi](#daftar-isi) · [Kontribusi](CONTRIBUTING.md) · [Lisensi](#lisensi)
+
+</div>
+
+ext4win membuka partisi ext4 dari Windows: inspeksi read-only, tulis file lewat
+engine userspace atau broker tanpa Administrator, mount read-only di File
+Explorer lewat WinFsp, dan driver kernel WDM untuk akses langsung. Proyek ini
+mengutamakan keselamatan data: mode tulis default OFF, guard UUID, dan validasi
+ketat sebelum menyentuh partisi asli.
+
+> [!WARNING]
+> **Mode tulis default OFF.** Aktifkan hanya untuk VHD/VM disposable dengan
+> `AllowWrite=1` dan `WriteVolumeUuid` yang cocok. Jangan pernah mengarahkan
+> `WriteVolumeUuid` ke partisi Linux yang sedang dipakai. UUID partisi live
+> CachyOS (`d61889ca48a14a0eb367f3bb4c68814b`) dan UUID nol selalu ditolak.
+> Baca [`docs/SAFETY.md`](docs/SAFETY.md) sebelum menulis.
+
+## Daftar isi
+
+- [Mulai cepat](#mulai-cepat)
+- [Status](#status)
+- [Status Komponen](#status-komponen)
+- [Menjalankan Unit Test](#menjalankan-unit-test)
+- [Akses Partisi Linux Asli (Userspace)](#akses-partisi-linux-asli-userspace)
+- [Tanpa Administrator: Broker Service](#tanpa-administrator-broker-service)
+- [Mount Read-Only di File Explorer (WinFsp)](#mount-read-only-di-file-explorer-winfsp)
+- [CLI ext4win (Image & Partisi)](#cli-ext4win-image--partisi)
+- [Struktur Proyek](#struktur-proyek)
+- [Kompilasi Driver Kernel (M2/M3)](#kompilasi-driver-kernel-m2m3)
+- [Aplikasi Kontrol Driver (GUI)](#aplikasi-kontrol-driver-gui)
+- [Rilis](#rilis)
+- [Kontribusi](#kontribusi)
+- [Lisensi](#lisensi)
+
+## Mulai cepat
+
+### Installer MSI (disarankan)
+
+Unduh dari [rilis terbaru](https://github.com/uznbt/ext4win/releases/latest),
+lalu jalankan:
+
+```powershell
+msiexec /i ext4win-Control-0.2.1-x64.msi
+```
+
+MSI memasang aplikasi ke `%ProgramFiles%\ext4win`, membuat shortcut Start Menu
+dan Desktop, serta mendaftarkannya di **Settings > Apps**. Driver uji ikut
+disalin bila tersedia di paket; buka aplikasi dan klik **Setup Otomatis** untuk
+mengaktifkan test signing, mengimpor sertifikat, dan membuat service.
+
+### Portable / CLI
+
+```powershell
+git clone https://github.com/uznbt/ext4win.git
+cd ext4win
+
+# Inspeksi image atau partisi (read-only)
+python -m ext4ref info part:0:4
+python -m ext4ref ls   part:0:4 /
+python -m ext4ref cat  part:0:4 /etc/hostname
+```
+
+Operasi tulis ke partisi fisik membutuhkan Administrator atau broker service.
+Lihat [Akses Partisi Linux Asli](#akses-partisi-linux-asli-userspace) dan
+[Broker Service](#tanpa-administrator-broker-service).
+
+### Persyaratan
+
+| Kebutuhan | Dipakai untuk |
+|---|---|
+| Windows 10/11 x64 | Aplikasi, raw I/O, driver, MSI |
+| Python 3.11 (diuji 3.11.9) | CLI `ext4ref`, broker client, adapter WinFsp |
+| .NET Framework 4.x | Build aplikasi WinForms (`csc.exe`) |
+| VS2022 Build Tools + WDK 10.0.26100 | Build driver kernel |
+| WiX Toolset 6.0.2 | Build MSI |
+| WinFsp 2.1+ | Mount read-only di File Explorer |
+
+## Status
+
+| Milestone | Status | Bukti / catatan |
+|---|---|---|
+| **M0/M1** — engine userspace Python | Selesai | 138 test OK; baca/tulis, extent, journal bersih, HTree de-index |
+| **M1.5** — partisi Linux asli | Tervalidasi | Tulis/baca balik di CachyOS 40,2 GB; `e2fsck -fn` bersih ([detail](docs/VALIDATION.md)) |
+| **Broker service** | Tervalidasi | Raw I/O tanpa Administrator lewat named pipe ([detail](broker/README.md)) |
+| **WinFsp read-only** | Tervalidasi | Mount drive letter read-only di File Explorer |
+| **M2** — driver WDM read-only | Sebagian | Build + test signing OK; runtime kernel belum divalidasi |
+| **M3** — driver read/write | Sebagian | JBD2, hardlink, symlink, file > 4 GiB; runtime kernel pending |
+| **GUI + MSI** | Sebagian | EXE/MSI/driver zip v0.2.1 dari CI; install/uninstall belum diuji runtime |
+
+<details>
+<summary><strong>Detail status per milestone</strong></summary>
+
+- **M0 & M1 (engine userspace Python): selesai & teruji** — seluruh suite
+  **138 test OK** (~360 detik).
+- **Akses partisi Linux asli: sudah divalidasi baca/tulis** pada partisi ext4
+  nyata (CachyOS, 40,2 GB, `metadata_csum` + `64bit` + journal bersih). File
+  uji ditulis ke partisi asli, dibaca balik, dan seluruh checksum metadata
+  diverifikasi. Detail: [`docs/VALIDATION.md`](docs/VALIDATION.md).
+  **`e2fsck -fn` sudah dijalankan secara valid** dari initramfs CachyOS sebelum
+  root di-mount (2026-10-27): kelima pass selesai tanpa error konsistensi. Ada
+  satu saran optimasi extent tree pada inode 2273492 di luar area tulis
+  ext4win. Helper:
+  [`scripts/cachyos-fsck-boot.sh`](scripts/cachyos-fsck-boot.sh). Kedua file
+  uji sudah dihapus (diverifikasi 2026-10-29 lewat mount read-only).
+- **Akses tanpa Administrator (broker service): selesai & tervalidasi** —
+  service `ext4win-broker` berjalan sebagai `LocalSystem` dan melayani
+  baca/tulis lewat named pipe. Setelah satu kali instalasi/UAC, semua perintah
+  `ext4ref ... --broker` berjalan sebagai user biasa. Detail dan batas
+  keamanan: [`broker/README.md`](broker/README.md).
+- **Mount read-only di File Explorer (WinFsp): selesai & tervalidasi** — WinFsp
+  2.1.25156 (driver kernel bertanda tangan) + adapter `ext4ref` menampilkan
+  partisi CachyOS sebagai drive Windows (`Z:`) tanpa Administrator. Browse
+  direktori, baca file, dan copy ke Windows berhasil; semua operasi tulis
+  ditolak `STATUS_MEDIA_WRITE_PROTECTED`. Launcher:
+  [`scripts/ext4win-winfsp.cmd`](scripts/ext4win-winfsp.cmd).
+- **M2 (engine C `ext4core` + driver kernel WDM read-only): build + signing
+  selesai (2026-11-02), runtime belum divalidasi** — WDK 10.0.26100 + VS2022
+  Build Tools sudah terpasang; `ext4drv.sys` dan katalog test-signed berhasil
+  dibangun. Mount kernel belum pernah dijalankan karena test signing, reboot,
+  dan VHD scratch/VM belum tersedia.
+- **M3 (driver kernel read/write): implementasi + validasi user-mode selesai;
+  validasi kernel belum** — replay JBD2 sudah diimplementasi dan diuji di
+  engine C; hardlink, symlink, dan file > 4 GiB sudah diimplementasi/diuji di
+  engine C; driver mendukung `FileLinkInformation` (hardlink path absolut dan
+  relatif) dan mengekspos symlink sebagai reparse point
+  (`FSCTL_GET_REPARSE_POINT`). `mklink` kini bisa membuat symlink file lewat
+  `FSCTL_SET_REPARSE_POINT` (tag `IO_REPARSE_TAG_SYMLINK`), sementara
+  `FSCTL_DELETE_REPARSE_POINT` mengubahnya kembali menjadi file kosong.
+  `CreateFile` biasa (tanpa `FILE_OPEN_REPARSE_POINT`) mengikuti symlink lewat
+  `STATUS_REPARSE`, jadi baca/tulis menuju target seperti Windows asli. Symlink
+  pada komponen tengah path (mis. `dirlink\file.txt`) diikuti oleh resolver
+  engine, termasuk target relatif/absolut dan `..`, juga pada tujuan
+  rename/hardlink. `mklink /D` mengubah direktori kosong menjadi symlink pada
+  inode yang sama. Target lintas volume belum didukung. **Replay dan commit
+  JBD2 sudah diimplementasi dan diuji user-mode** (superblock v1/v2, tag
+  32/64-bit, checksum v2/v3, revoke, escape, wrap-around, transaksi
+  multi-descriptor). Metadata ditulis lewat transaksi JBD2; blok data file
+  memakai ordered mode. Validasi runtime kernel masih pending.
+
+</details>
 
 ---
 
@@ -83,7 +185,8 @@ Proyek ini menyediakan akses **baca/tulis partisi ext4 dari Windows**.
 | Engine portable C (`ext4core/`) | C99 | Selesai |
 | Driver kernel Windows WDM (`ext4drv.sys`) | C (WDK) | Build + signing OK; runtime belum divalidasi |
 | Tulis dari kernel Windows (dengan commit JBD2) | C (WDK) | Kode + uji user-mode OK; runtime kernel pending |
-| Aplikasi kontrol GUI (setup otomatis, service, mount, policy tulis, uninstall) | C# WinForms + PowerShell | Sumber + build script + installer Settings; runtime belum diuji |
+| Aplikasi kontrol GUI (setup otomatis, service, mount, policy tulis, uninstall) | C# WinForms + PowerShell | Build CI v0.2.1 OK; runtime belum diuji |
+| Installer MSI (WiX v6) | XML + PowerShell | Build CI v0.2.1 OK; install/uninstall belum diuji |
 
 ---
 
@@ -508,11 +611,12 @@ Alternatifnya, pasang MSI dari release:
 msiexec /i ext4win-Control-0.2.1-x64.msi
 ```
 
-MSI memasang aplikasi, driver uji (bila tersedia di paket), shortcut, dan entri
-Settings > Apps. MSI **tidak** mengaktifkan test signing atau membuat service;
-buka aplikasi lalu klik **Setup Otomatis**. Uninstall lewat Settings > Apps
-memakai helper yang menolak uninstall jika masih ada volume ext4 ter-mount.
-Jangan mencampur instalasi MSI dengan `app\install.ps1` pada mesin yang sama.
+MSI memasang aplikasi, driver uji (bila tersedia di paket), LICENSE, shortcut,
+dan entri Settings > Apps. MSI **tidak** mengaktifkan test signing atau membuat
+service; buka aplikasi lalu klik **Setup Otomatis**. Uninstall lewat Settings >
+Apps memakai helper yang menolak uninstall jika masih ada volume ext4
+ter-mount. Jangan mencampur instalasi MSI dengan `app\install.ps1` pada mesin
+yang sama.
 
 Untuk sekaligus memasang driver uji:
 
@@ -562,6 +666,7 @@ Artefak yang dihasilkan:
 | `Ext4WinControl.exe` | Aplikasi kontrol portable |
 | `ext4win-Control-<versi>-x64.msi` | Installer per-machine, shortcut, entri Settings > Apps |
 | `ext4win-driver-<versi>-x64.zip` | `ext4drv.sys` + `.inf` + `.cer` hasil build WDK, bila build driver berhasil |
+| `LICENSE` | Teks lisensi Apache 2.0 |
 | `SHA256SUMS.txt` | Checksum SHA-256 |
 
 Workflow memakai `csc.exe` .NET Framework untuk aplikasi, WiX untuk MSI, dan
@@ -575,3 +680,25 @@ dengan binary Windows adalah
 [v0.2.1](https://github.com/uznbt/ext4win/releases/tag/v0.2.1). Driver di zip
 adalah build uji yang ditandatangani sertifikat sementara runner; jangan
 menganggapnya sebagai driver produksi. Selalu uji di VM/VHD dengan test signing.
+
+---
+
+## Kontribusi
+
+Kontribusi terbuka untuk siapa saja. Baca [`CONTRIBUTING.md`](CONTRIBUTING.md)
+untuk prasyarat, aturan keselamatan, cara menjalankan test, dan alur pull
+request.
+
+- Gunakan [GitHub Issues](https://github.com/uznbt/ext4win/issues) untuk bug dan
+  usulan fitur.
+- Jangan menguji tulis pada partisi hidup; gunakan VHD/VM disposable.
+- Jangan membuka issue publik untuk masalah keamanan.
+
+## Lisensi
+
+Dirilis di bawah [Apache License 2.0](LICENSE). Anda bebas memakai, mengubah,
+dan mendistribusikan ulang selama ketentuan lisensi dipenuhi. Kontribusi yang
+dikirim ke proyek ini dianggap dilisensikan dengan ketentuan yang sama.
+
+WinFsp, WDK, dan komponen pihak ketiga lain memiliki lisensi masing-masing dan
+tidak termasuk dalam lisensi ini.
