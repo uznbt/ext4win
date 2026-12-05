@@ -13,7 +13,7 @@ mount point Windows, dan policy tulis di registry.
 
 | Tab | Fungsi |
 |---|---|
-| **Status** | Status service `ext4drv`, test signing, `ImagePath`, policy tulis; install/update, start, stop, pasang sertifikat uji. |
+| **Status** | Status service `ext4drv`, test signing, `ImagePath`, policy tulis; install/update, start, stop, uninstall, pasang sertifikat uji. |
 | **Mount** | Daftar volume Windows, scan superblock ext4, baca UUID/label/block size, mount ke drive letter, unmount, buka Explorer. |
 | **Tulis** | Set `AllowWrite=1` + `WriteVolumeUuid`, ambil UUID dari volume terpilih, cabut izin tulis. |
 | **Log** | Log aksi dan output `sc.exe`/`mountvol.exe`/`fsutil.exe`/`certutil.exe`; juga ditulis ke `%ProgramData%\ext4win\control.log`. |
@@ -69,6 +69,23 @@ Manifest meminta `requireAdministrator`, jadi Windows akan menampilkan UAC.
    filesystem `ext4`.
 6. Untuk mode tulis: tab **Tulis** → **Ambil dari volume terpilih** → centang
    pernyataan → **Terapkan** → unmount/remount.
+7. Untuk melepas driver: unmount semua volume ext4 → tab **Status** →
+   **Uninstall**. Aplikasi mencabut policy tulis, menghentikan dan menghapus
+   service `ext4drv`, lalu menghapus file di `%ProgramData%\ext4win\driver`.
+   Sertifikat uji di certificate store **tidak** dihapus.
+
+### Uninstall manual
+
+Jika aplikasi tidak bisa dipakai, jalankan sebagai Administrator:
+
+```powershell
+sc.exe stop ext4drv
+sc.exe delete ext4drv
+Remove-Item -Recurse -Force "$env:ProgramData\ext4win\driver" -ErrorAction SilentlyContinue
+```
+
+Sertifikat uji tidak dihapus oleh perintah di atas. Hapus manual dari
+`certlm.msc` jika sudah tidak diperlukan.
 
 ## Pengaman
 
@@ -83,9 +100,12 @@ Manifest meminta `requireAdministrator`, jadi Windows akan menampilkan UAC.
 - Perubahan policy menulis ke
   `HKLM\SYSTEM\CurrentControlSet\Services\ext4drv` dan menghapus nilai lama di
   subkey `Parameters` agar tidak ada policy bayangan.
-- Semua aksi destruktif (install/update, stop, unmount, aktifkan tulis) meminta
-  konfirmasi. Install/update dan stop driver ditolak jika masih ada drive yang
-  melaporkan filesystem `ext4`.
+- Semua aksi destruktif (install/update, stop, uninstall, unmount, aktifkan
+  tulis) meminta konfirmasi. Install/update, stop, dan uninstall ditolak jika
+  masih ada drive yang melaporkan filesystem `ext4`.
+- Uninstall mencabut `AllowWrite`/`WriteVolumeUuid` lebih dulu, lalu menghapus
+  service dan file driver. Sertifikat uji di `LocalMachine\Root` dan
+  `LocalMachine\TrustedPublisher` tetap ada dan harus dihapus manual bila perlu.
 - Impor sertifikat uji juga meminta konfirmasi dan hanya boleh dilakukan pada
   VM/komputer uji. Sertifikat uji yang dipercaya dapat memuat driver yang
   ditandatangani dengan kunci tersebut; jangan impor sertifikat asing.

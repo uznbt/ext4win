@@ -189,6 +189,7 @@ namespace Ext4Win.Control
             service.Controls.Add(MakeButton("Stop", 250, 65, 80, StopDriver));
             service.Controls.Add(MakeButton("Refresh", 340, 65, 80, RefreshStatusClick));
             service.Controls.Add(MakeButton("Sertifikat uji...", 430, 65, 120, InstallCertificate));
+            service.Controls.Add(MakeButton("Uninstall", 560, 65, 100, UninstallDriver));
 
             _serviceStateLabel = MakeValueLabel(service, "Status:", 15, 108);
             _testSigningLabel = MakeValueLabel(service, "Test signing:", 15, 130);
@@ -228,7 +229,9 @@ namespace Ext4Win.Control
                 "   VHD/partisi uji yang disposable. Unmount/remount setelah mengubah policy." + Environment.NewLine + Environment.NewLine +
                 "6. UUID partisi Linux live " + LiveUuid + Environment.NewLine +
                 "   dilindungi dan tidak bisa dipakai untuk mode tulis dari aplikasi ini." + Environment.NewLine + Environment.NewLine +
-                "7. Selalu backup. Driver ini belum divalidasi runtime kernel; lihat" + Environment.NewLine +
+                "7. Untuk melepas driver: unmount semua volume ext4, lalu klik Uninstall" + Environment.NewLine +
+                "   di tab Status. Policy tulis dicabut dan service dihapus." + Environment.NewLine + Environment.NewLine +
+                "8. Selalu backup. Driver ini belum divalidasi runtime kernel; lihat" + Environment.NewLine +
                 "   docs/VALIDATION.md dan driver/README.md.";
             guide.Controls.Add(guideText);
 
@@ -619,6 +622,118 @@ namespace Ext4Win.Control
                 UseWaitCursor = false;
                 _busy = false;
                 RefreshServiceStatus();
+            }
+        }
+
+        private void UninstallDriver(object sender, EventArgs e)
+        {
+            if (_busy) return;
+            if (!ServiceExists())
+            {
+                MessageBox.Show("Service ext4drv belum terpasang.", "ext4win Control",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            string mounted = MountedExt4Letters();
+            if (mounted.Length > 0)
+            {
+                ShowError("Masih ada volume ext4 ter-mount (" + mounted + "). " +
+                          "Unmount dulu sebelum uninstall driver.");
+                return;
+            }
+
+            DialogResult confirm = MessageBox.Show(
+                "Uninstall service ext4drv?\n\n" +
+                "Tindakan ini akan:\n" +
+                "- mencabut policy tulis AllowWrite/WriteVolumeUuid,\n" +
+                "- menghentikan dan menghapus service ext4drv,\n" +
+                "- menghapus file driver di " + Path.Combine(DataDir, "driver") + ".\n\n" +
+                "Sertifikat uji di certificate store TIDAK dihapus.\n\nLanjutkan?",
+                "Uninstall driver", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (confirm != DialogResult.Yes) return;
+
+            _busy = true;
+            UseWaitCursor = true;
+            try
+            {
+                // Cabut policy lebih dulu supaya volume tidak bisa dibuka R/W
+                // jika proses uninstall terhenti di tengah jalan.
+                try
+                {
+                    SetPolicy(false, "");
+                    Log("Policy tulis dicabut sebelum uninstall.");
+                }
+                catch (Exception ex)
+                {
+                    Log("Cabut policy saat uninstall gagal (lanjut): " + ex.Message);
+                }
+
+                if (GetServiceState() != "Stopped")
+                {
+                    ProcessResult stop = RunProcess("sc.exe", "stop ext4drv", 20000);
+                    Log("sc stop: " + stop.Output);
+                    if (!WaitForServiceState("Stopped", 20))
+                    {
+                        ShowError("Service tidak berhenti. Unmount semua volume ext4 " +
+                                  "lalu coba lagi.\n\n" + stop.Output);
+                        return;
+                    }
+                }
+
+                ProcessResult delete = RunProcess("sc.exe", "delete ext4drv", 20000);
+                Log("sc delete: " + delete.Output);
+                if (!WaitForServiceMissing(20))
+                {
+                    ShowError("Service ext4drv masih ada setelah dihapus. " +
+                              "Restart Windows lalu coba lagi.\n\n" + delete.Output);
+                    return;
+                }
+
+                bool filesRemoved = RemoveInstalledDriverFiles();
+                if (filesRemoved)
+                {
+                    SetStatus("Service ext4drv dan file driver dihapus.");
+                    MessageBox.Show("Service ext4drv dan file driver terhapus.\n\n" +
+                        "Sertifikat uji masih terpasang di certificate store; " +
+                        "hapus manual jika tidak diperlukan.",
+                        "ext4win Control", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    SetStatus("Service ext4drv dihapus, tetapi file driver masih ada.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("Uninstall gagal: " + ex);
+                ShowError("Uninstall gagal:\n" + ex.Message);
+            }
+            finally
+            {
+                UseWaitCursor = false;
+                _busy = false;
+                RefreshServiceStatus();
+                RefreshPolicy();
+            }
+        }
+
+        private bool RemoveInstalledDriverFiles()
+        {
+            string directory = Path.Combine(DataDir, "driver");
+            if (!Directory.Exists(directory)) return true;
+            try
+            {
+                Directory.Delete(directory, true);
+                Log("Folder driver dihapus: " + directory);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log("Hapus folder driver gagal: " + ex.Message);
+                ShowError("Service sudah dihapus, tetapi file driver tidak bisa " +
+                          "dihapus:\n" + directory + "\n\n" + ex.Message);
+                return false;
             }
         }
 

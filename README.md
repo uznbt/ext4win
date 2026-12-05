@@ -470,7 +470,8 @@ serta [`docs/VALIDATION.md`](docs/VALIDATION.md) bagian 11.
 ## Aplikasi Kontrol Driver (GUI)
 
 `app\bin\Ext4WinControl.exe` adalah panel kontrol WinForms untuk:
-- install/update, start, dan stop service `ext4drv`, plus impor sertifikat uji;
+- install/update, start, stop, dan uninstall service `ext4drv`, plus impor
+  sertifikat uji;
 - menampilkan status test signing, `ImagePath`, dan policy tulis;
 - scan volume ext4 (UUID, label, block size), mount/unmount drive letter, dan
   membuka Explorer;
@@ -487,3 +488,15 @@ app\bin\Ext4WinControl.exe
 Aplikasi meminta Administrator lewat manifest. Mode tulis tetap default OFF dan
 hanya berlaku untuk UUID VHD/partisi uji setelah konfirmasi. Detail:
 [`app/README.md`](app/README.md).
+
+Uninstall dilakukan dari tab **Status** → **Uninstall**: aplikasi mencabut policy
+tulis, menghentikan dan menghapus service, lalu menghapus file driver di
+`%ProgramData%\ext4win\driver`. Sertifikat uji di certificate store tidak ikut
+dihapus.
+
+## Rilis
+
+Rilis source-only tersedia di
+[GitHub Releases](https://github.com/uznbt/ext4win/releases). Binary driver dan
+aplikasi tidak disertakan karena harus dibangun di Windows dengan WDK/MSBuild
+dan ditandatangani untuk test signing; lihat instruksi build di atas.
