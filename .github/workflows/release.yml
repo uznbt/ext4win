@@ -56,6 +56,19 @@ jobs:
         shell: powershell
         run: .\app\build-app.ps1
 
+      - name: Build CLI native
+        shell: powershell
+        run: .\cli\build-cli.ps1 -Version $env:VERSION -Output .\cli\bin\ext4win.exe
+
+      - name: Uji asap CLI native
+        shell: powershell
+        run: |
+          $exe = (Resolve-Path .\cli\bin\ext4win.exe).Path
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'ext4win --version gagal' }
+          & $exe --help | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0) { throw 'ext4win --help gagal' }
+
       - name: Install WDK
         continue-on-error: true
         shell: powershell
@@ -112,6 +125,7 @@ jobs:
             CleanupExe = (Resolve-Path .\app\bin\Ext4WinCleanup.exe).Path
             ReadmeFile = (Resolve-Path .\app\README.md).Path
             LicenseFile = (Resolve-Path .\LICENSE).Path
+            CliExe = (Resolve-Path .\cli\bin\ext4win.exe).Path
             Output = (Join-Path $PWD.Path "dist\ext4win-Control-$env:VERSION-x64.msi")
           }
           if ($env:HAS_DRIVER -eq '1') {
@@ -126,6 +140,7 @@ jobs:
           Get-ChildItem .\dist -Filter *.wixpdb -File -ErrorAction SilentlyContinue |
             Remove-Item -Force
           Copy-Item .\app\bin\Ext4WinControl.exe .\dist\Ext4WinControl.exe -Force
+          Copy-Item .\cli\bin\ext4win.exe .\dist\ext4win.exe -Force
           Copy-Item .\LICENSE .\dist\LICENSE -Force
 
           if ($env:HAS_DRIVER -eq '1') {

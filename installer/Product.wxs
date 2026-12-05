@@ -60,6 +60,11 @@
       <Component Id="LicenseComponent" Guid="{9836d289-2838-4e5f-91d8-98eaeec01461}">
         <File Id="LicenseFile" Source="$(var.LicenseFile)" KeyPath="yes" />
       </Component>
+<?ifdef CliExe?>
+      <Component Id="CliExeComponent" Guid="{eeb39f3a-47c2-4730-bd5a-f178bc27eedb}">
+        <File Id="CliExeFile" Source="$(var.CliExe)" KeyPath="yes" />
+      </Component>
+<?endif?>
     </ComponentGroup>
   </Fragment>
 

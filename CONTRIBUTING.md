@@ -21,7 +21,8 @@ menggabungkan perubahan.
 | Kebutuhan | Dipakai untuk |
 |---|---|
 | Windows 10/11 x64 | Raw I/O, broker, driver, aplikasi, MSI |
-| Python 3.11 (diuji 3.11.9) | Engine `ext4ref`, test suite, CLI |
+| VS2022 Build Tools (C++) | Build CLI native `ext4win.exe` |
+| Python 3.11 (diuji 3.11.9) | Test suite dan engine referensi; bukan runtime CLI |
 | .NET Framework 4.x | Build aplikasi WinForms dengan `csc.exe` |
 | VS2022 Build Tools + WDK 10.0.26100 | Build driver kernel |
 | WiX Toolset 6.0.2 | Build MSI |
@@ -30,6 +31,12 @@ menggabungkan perubahan.
 Engine Python memakai standard library. Hindari menambah dependensi baru tanpa
 diskusi di issue terlebih dahulu. `winfspy` hanya dibutuhkan untuk adapter
 WinFsp dan bersifat opsional untuk pengembangan inti.
+
+CLI pengguna wajib tetap native C dan tidak boleh membutuhkan Python. Build CLI:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1
+```
 
 ## Menjalankan test
 
@@ -52,9 +59,9 @@ log.
 
 ## Gaya kode
 
-- Ikuti gaya di sekitar berkas: Python 3.11 dengan
-  `from __future__ import annotations`, C99 untuk `ext4core`, WDM/C untuk
-  driver, dan .NET Framework 4.x untuk aplikasi.
+- Ikuti gaya di sekitar berkas: C11 untuk CLI, C99 untuk `ext4core`, WDM/C
+  untuk driver, Python 3.11 dengan `from __future__ import annotations` untuk
+  test/referensi, dan .NET Framework 4.x untuk aplikasi.
 - Jangan menambah framework, paket, atau toolchain baru tanpa alasan yang jelas.
 - Pertahankan komentar yang menjelaskan alasan, bukan mengulang kode.
 - Teks UI dan dokumentasi berbahasa Indonesia; kode dan nama simbol mengikuti
@@ -66,7 +73,7 @@ log.
 Build output dan data uji besar sudah di-ignore. Jangan paksa menambahkannya:
 
 - `driver/x64/`, `driver/build/`, `driver/out/`
-- `app/bin/`, `dist/`
+- `app/bin/`, `cli/bin/`, `dist/`
 - `backups/`
 - `*.wixpdb`, `*.sys`, `*.msi`, `*.exe` hasil build
 - image/VHD uji dan log berisi path pribadi atau serial perangkat
@@ -77,7 +84,8 @@ Build output dan data uji besar sudah di-ignore. Jangan paksa menambahkannya:
 2. Buat perubahan kecil dan fokus; sertakan test untuk perilaku baru.
 3. Perbarui dokumentasi yang terdampak (`README.md`, `docs/`,
    `app/README.md`, `driver/README.md`).
-4. Pastikan `python -m unittest discover -s tests -v` lulus.
+4. Pastikan `python -m unittest discover -s tests -v` lulus dan
+   `cli\build-cli.ps1` berhasil bila mengubah CLI/engine C.
 5. Buka PR dan isi checklist template. Jelaskan apa yang berubah, mengapa, dan
    bagaimana cara mengujinya.
 6. Untuk perubahan driver atau jalur tulis, sertakan bukti dari VHD/VM dan
@@ -90,7 +98,7 @@ menyentuh jalur tulis tanpa bukti uji akan ditahan.
 
 Buka issue dengan:
 
-- versi ext4win/commit, versi Windows, dan versi Python;
+- versi ext4win/commit, versi Windows, dan versi `ext4win.exe` (bila CLI);
 - perintah persis yang dijalankan;
 - hasil yang diharapkan dan yang terjadi;
 - log atau stack trace yang sudah disanitasi (hapus path pribadi, serial disk,

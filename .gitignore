@@ -23,8 +23,9 @@
 *.FileListAbsolute.txt
 *.recipe
 
-# Output aplikasi kontrol dan installer
+# Output aplikasi kontrol, CLI, dan installer
 /app/bin/
+/cli/bin/
 /dist/
 *.wixpdb
 

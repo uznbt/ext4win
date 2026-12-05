@@ -35,6 +35,8 @@ $serviceName = 'ext4drv'
 $installDir = Join-Path $env:ProgramFiles 'ext4win'
 $exeSource = Join-Path $appDir 'bin\Ext4WinControl.exe'
 $exeDest = Join-Path $installDir 'Ext4WinControl.exe'
+$cliSource = Join-Path $repoRoot 'cli\bin\ext4win.exe'
+$cliDest = Join-Path $installDir 'ext4win.exe'
 $uninstallSource = Join-Path $appDir 'uninstall.ps1'
 $uninstallDest = Join-Path $installDir 'uninstall.ps1'
 $licenseSource = Join-Path $repoRoot 'LICENSE'
@@ -151,6 +153,13 @@ Stop-InstalledApp
 Write-Host "Memasang ext4win Control ke $installDir ..."
 New-Item -ItemType Directory -Path $installDir -Force | Out-Null
 Copy-Item -Path $exeSource -Destination $exeDest -Force
+if (Test-Path $cliSource) {
+    Copy-Item -Path $cliSource -Destination $cliDest -Force
+    Write-Host "CLI native: $cliDest"
+}
+else {
+    Write-Host 'CLI native belum dibangun; jalankan cli\build-cli.ps1 untuk memasangnya.'
+}
 Copy-Item -Path $uninstallSource -Destination $uninstallDest -Force
 Copy-Item -Path $licenseSource -Destination (Join-Path $installDir 'LICENSE') -Force
 

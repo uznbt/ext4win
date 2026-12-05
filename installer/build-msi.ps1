@@ -15,6 +15,7 @@
         -CleanupExe app\bin\Ext4WinCleanup.exe `
         -ReadmeFile app\README.md `
         -LicenseFile LICENSE `
+        -CliExe cli\bin\ext4win.exe `
         -DriverDir driver\out
 #>
 [CmdletBinding()]
@@ -24,6 +25,7 @@ param(
     [Parameter(Mandatory = $true)][string]$CleanupExe,
     [Parameter(Mandatory = $true)][string]$ReadmeFile,
     [string]$LicenseFile = '',
+    [string]$CliExe = '',
     [string]$DriverDir = '',
     [string]$Output = ''
 )
@@ -55,6 +57,10 @@ if (-not $LicenseFile) {
     $LicenseFile = Join-Path $repoRoot 'LICENSE'
 }
 $licenseFull = Resolve-RequiredFile $LicenseFile 'LICENSE'
+$cliFull = ''
+if ($CliExe) {
+    $cliFull = Resolve-RequiredFile $CliExe 'CLI'
+}
 
 if (-not $Output) {
     $Output = Join-Path $repoRoot ('dist\ext4win-Control-{0}-x64.msi' -f $Version)
@@ -90,6 +96,14 @@ $wixArgs = @(
     '-d', "ReadmeFile=$readmeFull",
     '-d', "LicenseFile=$licenseFull"
 )
+
+if ($cliFull) {
+    $wixArgs += @('-d', "CliExe=$cliFull")
+    Write-Host "CLI native ikut dipaketkan dari $cliFull"
+}
+else {
+    Write-Host 'CLI native tidak dipaketkan.'
+}
 
 if ($DriverDir) {
     $driverFull = [IO.Path]::GetFullPath((Resolve-Path $DriverDir).Path)

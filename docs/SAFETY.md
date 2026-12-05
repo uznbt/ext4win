@@ -56,24 +56,25 @@ Jalankan `e2fsck -D` di Linux jika ingin meng-index ulang.
 - Jalankan PowerShell sebagai **Administrator**.
 - Tutup Explorer, antivirus, dan aplikasi lain yang memakai disk.
 - Windows biasanya menolak menulis ke `\\.\PhysicalDriveN` selama masih ada
-  volume ter-mount di disk yang sama. Engine akan menampilkan daftar volume dan
-  cara melepas drive letter-nya. Jangan lepaskan volume sistem.
-- Gunakan `--read-only` pada `mount` jika hanya ingin membaca.
+  volume ter-mount di disk yang sama. Lepaskan drive letter volume tersebut
+  lebih dulu; jangan lepaskan volume sistem.
+- Gunakan perintah baca (`info`, `ls`, `cat`, `stat`) bila hanya ingin membaca.
 - `--force` hanya melewati konfirmasi, **bukan** melewati pemeriksaan
   keselamatan filesystem.
 
 Periksa status journal dan izin tulis sebelum menulis:
 
 ```powershell
-python -m ext4ref doctor part:0:2
-python -m ext4ref info   part:0:2
+ext4win doctor part:0:2
+ext4win info   part:0:2
 # journal       : clean
 ```
 
-`doctor` juga menampilkan apakah proses berjalan sebagai Administrator, volume
-Windows yang masih ter-mount di disk yang sama, dan alasan jika filesystem tidak
-boleh ditulis. `--check-write` hanya menguji pembukaan device untuk write; tidak
-menulis data.
+`doctor` menampilkan apakah proses berjalan sebagai Administrator, status
+journal, state filesystem, dan alasan jika filesystem tidak boleh ditulis.
+`--check-write` hanya menguji pembukaan device untuk write; tidak menulis data.
+Daftar volume Windows yang masih ter-mount dapat diperiksa dengan
+`Get-Partition -DiskNumber 0`.
 
 Setelah menulis, verifikasi dari Linux:
 

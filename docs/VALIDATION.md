@@ -166,6 +166,11 @@ changed_blocks: [0, 1, 1031, 1047, 1063, 1118, 9255, 9283]
 
 ## 5. Uji tulis nyata
 
+> Catatan: validasi awal di bagian ini memakai engine referensi Python. CLI
+> native `ext4win.exe` memakai `ext4core` yang sama dan sudah diuji pada image
+> (baca/tulis + `e2fsck -fn`), tetapi validasi tulis partisi fisik dengan
+> `ext4win.exe` belum dijalankan.
+
 Perintah inti:
 
 ```powershell

@@ -86,12 +86,23 @@ Release GitHub juga menyediakan MSI per-machine:
 msiexec /i ext4win-Control-0.2.1-x64.msi
 ```
 
-MSI memasang `Ext4WinControl.exe`, `Ext4WinCleanup.exe`, README, LICENSE,
-shortcut Start Menu/Desktop, dan — jika paketnya menyertakan driver — file
-`driver\ext4drv.sys`, `ext4drv.inf`, dan `ext4drv.cer` di bawah
-`%ProgramFiles%\ext4win`. MSI tidak mengaktifkan test signing dan tidak membuat
-service; buka aplikasi lalu klik **Setup Otomatis**. Driver dipasang sebagai
-service filesystem, bukan lewat INF/PnP.
+MSI rilis memasang `Ext4WinControl.exe`, `Ext4WinCleanup.exe`, `ext4win.exe`
+(CLI native), README, LICENSE, shortcut Start Menu/Desktop, dan — jika paketnya
+menyertakan driver — file `driver\ext4drv.sys`, `ext4drv.inf`, dan `ext4drv.cer`
+di bawah `%ProgramFiles%\ext4win`. MSI tidak mengaktifkan test signing dan tidak
+membuat service; buka aplikasi lalu klik **Setup Otomatis**. Driver dipasang
+sebagai service filesystem, bukan lewat INF/PnP.
+
+CLI native bisa langsung dipakai tanpa Python setelah MSI terpasang:
+
+```powershell
+& "$env:ProgramFiles\ext4win\ext4win.exe" --version
+& "$env:ProgramFiles\ext4win\ext4win.exe" info D:\image.ext4
+& "$env:ProgramFiles\ext4win\ext4win.exe" ls -l D:\image.ext4 /
+```
+
+Untuk akses partisi fisik, jalankan PowerShell sebagai Administrator. Detail
+perintah ada di [`../README.md`](../README.md).
 
 Uninstall lewat **Settings > Apps** menjalankan `Ext4WinCleanup.exe` sebelum
 file dihapus. Helper itu:
