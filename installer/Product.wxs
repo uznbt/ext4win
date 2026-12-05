@@ -30,7 +30,7 @@
                   Return="check" />
 
     <InstallExecuteSequence>
-      <Custom Action="UninstallCleanup" Before="RemoveFiles">REMOVE="ALL"</Custom>
+      <Custom Action="UninstallCleanup" Before="RemoveFiles" Condition='REMOVE="ALL"' />
     </InstallExecuteSequence>
   </Package>
 
