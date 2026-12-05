@@ -82,7 +82,7 @@ certificate store tidak dihapus. Uninstaller juga bisa dijalankan manual lewat
 Release GitHub juga menyediakan MSI per-machine:
 
 ```powershell
-msiexec /i ext4win-Control-0.2.0-x64.msi
+msiexec /i ext4win-Control-0.2.1-x64.msi
 ```
 
 MSI memasang `Ext4WinControl.exe`, `Ext4WinCleanup.exe`, README, shortcut Start
@@ -156,7 +156,7 @@ Jika dipasang lewat MSI, jangan pakai perintah di atas; gunakan
 **Settings > Apps** atau:
 
 ```powershell
-msiexec /x ext4win-Control-0.2.0-x64.msi
+msiexec /x ext4win-Control-0.2.1-x64.msi
 ```
 
 Sertifikat uji tidak dihapus oleh perintah di atas. Hapus manual dari

@@ -505,7 +505,7 @@ atau double-click `app\install.cmd`. Installer menyalin aplikasi ke
 Alternatifnya, pasang MSI dari release:
 
 ```powershell
-msiexec /i ext4win-Control-0.2.0-x64.msi
+msiexec /i ext4win-Control-0.2.1-x64.msi
 ```
 
 MSI memasang aplikasi, driver uji (bila tersedia di paket), shortcut, dan entri
@@ -542,7 +542,7 @@ MSI membutuhkan WiX Toolset v6:
 ```powershell
 dotnet tool install --global wix --version 6.0.2
 powershell -ExecutionPolicy Bypass -File installer\build-msi.ps1 `
-  -Version 0.2.0 `
+  -Version 0.2.1 `
   -AppExe app\bin\Ext4WinControl.exe `
   -CleanupExe app\bin\Ext4WinCleanup.exe `
   -ReadmeFile app\README.md

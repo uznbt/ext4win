@@ -9,7 +9,7 @@
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File installer\build-msi.ps1 `
-        -Version 0.2.0 `
+        -Version 0.2.1 `
         -AppExe app\bin\Ext4WinControl.exe `
         -CleanupExe app\bin\Ext4WinCleanup.exe `
         -ReadmeFile app\README.md `

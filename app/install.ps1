@@ -30,7 +30,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $appDir = $PSScriptRoot
 $repoRoot = Split-Path -Parent $appDir
-$version = '0.2.0'
+$version = '0.2.1'
 $serviceName = 'ext4drv'
 $installDir = Join-Path $env:ProgramFiles 'ext4win'
 $exeSource = Join-Path $appDir 'bin\Ext4WinControl.exe'
