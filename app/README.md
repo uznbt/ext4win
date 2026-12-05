@@ -87,7 +87,9 @@ certificate store tidak dihapus. Uninstaller juga bisa dijalankan manual lewat
    - menyalin driver ke `%ProgramData%\ext4win\driver\ext4drv.sys`;
    - membuat service filesystem `ext4drv` dan menjalankannya bila test signing
      sudah aktif.
-   Jika test signing baru diaktifkan, reboot lalu klik **Start**.
+   Jika `ext4drv.cer` tidak ada di sebelah driver, aplikasi meminta lokasi file
+   `.cer` sebelum melanjutkan. Jika test signing baru diaktifkan, reboot lalu
+   klik **Start**.
 3. Tombol **Install / Update** tetap tersedia untuk instalasi manual tanpa
    mengubah test signing. Tombol **Sertifikat uji...** bisa dipakai terpisah.
 4. Buka tab **Mount** → **Scan ext4** → pilih volume → pilih drive letter →

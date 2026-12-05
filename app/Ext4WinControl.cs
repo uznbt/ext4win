@@ -522,7 +522,7 @@ namespace Ext4Win.Control
                 "Install driver", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (confirm != DialogResult.Yes) return;
 
-            RunInstall(source, true);
+            RunInstall(source, true, FindCertificatePath());
         }
 
         private void AutomaticSetup(object sender, EventArgs e)
@@ -552,6 +552,18 @@ namespace Ext4Win.Control
                 "Hanya untuk VM/komputer uji. Lanjutkan?",
                 "Setup otomatis", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (confirm != DialogResult.Yes) return;
+
+            string certificate = FindCertificatePath();
+            if (certificate.Length == 0 || !File.Exists(certificate))
+            {
+                using (OpenFileDialog dialog = new OpenFileDialog())
+                {
+                    dialog.Title = "Pilih sertifikat uji ext4drv.cer";
+                    dialog.Filter = "Sertifikat (*.cer)|*.cer|Semua file (*.*)|*.*";
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    certificate = dialog.FileName;
+                }
+            }
 
             bool testSigningChanged = false;
             bool? testSigning = TestSigningEnabled();
@@ -585,19 +597,11 @@ namespace Ext4Win.Control
                 if (cont != DialogResult.Yes) return;
             }
 
-            string certificate = FindCertificatePath();
-            if (certificate.Length == 0 || !File.Exists(certificate))
-            {
-                ShowError("Sertifikat uji ext4drv.cer tidak ditemukan di sebelah driver. " +
-                          "Pilih file .cer lewat tombol Sertifikat uji... terlebih dahulu.");
-                return;
-            }
-
             if (!ImportCertificateCore(certificate)) return;
-            RunInstall(source, !testSigningChanged);
+            RunInstall(source, !testSigningChanged, certificate);
         }
 
-        private bool RunInstall(string source, bool startService)
+        private bool RunInstall(string source, bool startService, string certificatePath)
         {
             _busy = true;
             UseWaitCursor = true;
@@ -630,7 +634,9 @@ namespace Ext4Win.Control
                     Log("Driver sudah berada di lokasi instalasi: " + destination);
                 }
 
-                string sourceCertificate = FindCertificatePath();
+                string sourceCertificate = certificatePath;
+                if (sourceCertificate == null) sourceCertificate = "";
+                if (sourceCertificate.Length == 0) sourceCertificate = FindCertificatePath();
                 if (sourceCertificate.Length > 0 && File.Exists(sourceCertificate))
                 {
                     string certificateDestination = Path.Combine(
