@@ -29,10 +29,6 @@
 /dist/
 *.wixpdb
 
-# Artefak test / Python
-__pycache__/
-*.pyc
-*.pyo
-.pytest_cache/
+# Artefak test
 /tests/*.exe
 *.log

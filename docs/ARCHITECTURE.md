@@ -83,25 +83,19 @@ ext4 memakai jbd2. Target implementasi write support:
    block, `flush`, baru checkpoint ke lokasi aslinya.
 3. `IRP_MJ_FLUSH_BUFFERS` harus memaksa commit sebelum kembali.
 
-**Status (2026-11-10):** langkah 1 sudah selesai di engine C untuk journal
-internal (superblock v1/v2, tag 32/64-bit, checksum v2/v3, revoke, escape,
-wrap-around), diuji 21 test user-mode. Langkah 2 dan 3 belum diimplementasi.
-Tanpa commit, crash saat write tetap bisa meninggalkan filesystem tidak
-konsisten dan `e2fsck` akan meminta intervensi manual.
+**Status (2026-12-05):** replay dan commit JBD2 sudah diimplementasi di engine
+C untuk journal internal (superblock v1/v2, tag 32/64-bit, checksum v2/v3,
+revoke, escape, wrap-around, multi-descriptor). Metadata ditulis lewat
+descriptor/data/commit, di-flush, lalu di-checkpoint. Jalur ini sudah diuji
+user-mode dengan injeksi kegagalan dan `e2fsck`, tetapi belum divalidasi lewat
+driver kernel.
 
-## Batasan yang diterima di M2
+## Batasan engine saat ini
 
-- Read-only.
-- Feature yang didukung: `filetype`, `extents`, `64bit`, `flex_bg`, `metadata_csum`,
-  `sparse_super`, `large_file`, `dir_index`, `extra_isize`.
-- Ditolak: `bigalloc`, `inline_data`, `encrypt`, `verity`, `casefold`.
-- Tidak ada write, tidak ada journal replay.
-
-## Kenapa Python dulu
-
-Bug paling mahal ada di logika on-disk (extent split, checksum, bitmap), bukan di
-bagian Windows. Menguji itu di userspace memungkinkan:
-
-- fixture image dibuat dan dibandingkan dengan `e2fsck`/`dumpe2fs`,
-- fuzzing cepat,
-- port ke C bisa diverifikasi baris per baris terhadap implementasi referensi.
+- Feature yang didukung: `filetype`, `extents`, `64bit`, `flex_bg`,
+  `metadata_csum`, `sparse_super`, `large_file`, `dir_index`, `extra_isize`.
+- Ditolak untuk write: `bigalloc`, `inline_data`, `encrypt`, `verity`,
+  `casefold`, `meta_bg`, `sparse_super2`, quota, project quota, MMP, orphan,
+  journal external, `ASYNC_COMMIT`, dan `FAST_COMMIT`.
+- Backup superblock/GDT di grup lain tidak diperbarui.
+- Direktori HTree ditulis sebagai direktori linear sampai di-index ulang.

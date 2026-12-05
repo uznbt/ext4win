@@ -249,36 +249,26 @@ cmd /c driver\build-driver.cmd
 
 ## Validasi Runtime
 
-Jalankan dari PowerShell **Administrator**. Prosedur lengkap ada di
-[`../docs/VALIDATION.md`](../docs/VALIDATION.md) bagian 11.
+Tidak ada harness runtime otomatis yang dibundel. Validasi driver harus
+dilakukan manual pada VM/VHD disposable dengan image ext4 yang dibuat di Linux
+(`mke2fs`), lalu diuji dari Windows.
 
-```powershell
-# 1. aktifkan test signing (sekali), lalu reboot
-powershell -ExecutionPolicy Bypass -File tests\validate_driver.ps1 -EnableTestSigning
-# reboot
+Alur minimal:
 
-# 2. validasi lengkap pada VHD scratch
-powershell -ExecutionPolicy Bypass -File tests\validate_driver.ps1
-```
+1. Buat VHD/partisi uji ext4 di Linux, isi fixture, lepas dengan `umount`, dan
+   catat UUID-nya.
+2. Aktifkan test signing dan pasang sertifikat/driver lewat
+   `Ext4WinControl.exe` atau langkah manual di bawah.
+3. Mount **RO**, verifikasi baca (termasuk symlink) dan pastikan write ditolak.
+4. Aktifkan `AllowWrite` hanya untuk UUID uji, lalu mount **RW** dan uji
+   create/append/rename/truncate/sparse/symlink/delete.
+5. Unmount, lepas VHD, lalu verifikasi dari Linux dengan `e2fsck -fn` dan
+   bandingkan isi fixture.
+6. Jangan mengklaim validasi runtime kernel tanpa log dan hasil `e2fsck` yang
+   bersih.
 
-Script akan:
-
-1. memasang sertifikat uji ke `Root` dan `TrustedPublisher`;
-2. membuat VHD scratch (~17 MB, UUID acak, journal bersih);
-3. memasang service `ext4drv` (`type= filesystem`, demand start);
-4. mount **RO**, membaca fixture (termasuk symlink relatif/absolut lewat
-   `fsutil reparsepoint query`), dan memastikan write ditolak;
-5. melepas VHD dan membandingkan SHA-256 partisi dengan image awal;
-6. mengaktifkan `AllowWrite` + `WriteVolumeUuid` hanya untuk UUID scratch;
-7. mount **RW**, lalu create/append/rename, truncate+grow, sparse write,
-   hardlink, `mklink` symlink file relatif/absolut, `mklink /D` symlink
-   direktori (termasuk baca lewat `rw-dirlink\nested.txt`), delete file, dan
-   delete direktori;
-8. melepas VHD dan menjalankan `tests\verify_scratch_rw.py --mode rw`.
-
-Saat ini langkah 1–2 belum dijalankan di mesin ini karena sesi bukan
-Administrator, test signing belum aktif, dan reboot/VM belum tersedia. Karena
-itu belum ada klaim bahwa driver bisa mount, membaca, atau menulis dari kernel.
+Status saat ini: build + signing berhasil, tetapi validasi runtime kernel belum
+dijalankan. Jangan gunakan driver pada partisi Linux produksi.
 
 ---
 

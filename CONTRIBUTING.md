@@ -20,38 +20,45 @@ menggabungkan perubahan.
 
 | Kebutuhan | Dipakai untuk |
 |---|---|
-| Windows 10/11 x64 | Raw I/O, broker, driver, aplikasi, MSI |
-| VS2022 Build Tools (C++) | Build CLI native `ext4win.exe` |
-| Python 3.11 (diuji 3.11.9) | Test suite dan engine referensi; bukan runtime CLI |
+| Windows 10/11 x64 | Raw I/O, driver, aplikasi, MSI |
+| VS2022 Build Tools (C++) | Build CLI native `ext4win.exe` dan harness `ext4ctl` |
 | .NET Framework 4.x | Build aplikasi WinForms dengan `csc.exe` |
 | VS2022 Build Tools + WDK 10.0.26100 | Build driver kernel |
 | WiX Toolset 6.0.2 | Build MSI |
-| WinFsp 2.1+ | Mount read-only di File Explorer |
+| Linux + e2fsprogs | Membuat image uji dan verifikasi `e2fsck` (opsional) |
 
-Engine Python memakai standard library. Hindari menambah dependensi baru tanpa
-diskusi di issue terlebih dahulu. `winfspy` hanya dibutuhkan untuk adapter
-WinFsp dan bersifat opsional untuk pengembangan inti.
+Jangan menambahkan bahasa atau runtime baru untuk CLI, tooling, maupun test
+tanpa diskusi di issue terlebih dahulu.
 
-CLI pengguna wajib tetap native C dan tidak boleh membutuhkan Python. Build CLI:
+CLI pengguna wajib tetap native C dan tidak boleh membutuhkan runtime tambahan.
+Build CLI:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1
 ```
 
-## Menjalankan test
+## Build dan pengujian
+
+Harness native `tests/ext4ctl.c` menguji `ext4core`. Build dengan
+MSVC:
 
 ```powershell
-python -m unittest discover -s tests -v
+cl /nologo /W4 /Iext4core\include tests\ext4ctl.c `
+  ext4core\src\ext4_core.c ext4core\src\ext4_write.c `
+  ext4core\src\ext4_crc32c.c /Fe:tests\ext4ctl.exe
 ```
 
-Suite penuh saat ini **138 test** dan membutuhkan sekitar 6 menit. Untuk iterasi
-cepat, jalankan modul yang relevan:
+Uji manual pada image ext4:
 
 ```powershell
-python -m unittest tests.test_write -v
-python -m unittest tests.test_journal -v
-python -m unittest tests.test_core_write -v
+ext4win info image.ext4
+ext4win ls -l image.ext4 /
+'halo' | ext4win write image.ext4 /halo.txt
+ext4win cat image.ext4 /halo.txt
 ```
+
+Setelah setiap uji tulis, lepas image/partisi dari Windows dan jalankan
+`e2fsck -fn` di Linux. Hasilnya harus bersih.
 
 Perubahan driver wajib disertai hasil uji user-mode dan, bila memungkinkan,
 hasil validasi di VHD/VM. Jangan mengklaim validasi runtime kernel tanpa bukti
@@ -60,8 +67,7 @@ log.
 ## Gaya kode
 
 - Ikuti gaya di sekitar berkas: C11 untuk CLI, C99 untuk `ext4core`, WDM/C
-  untuk driver, Python 3.11 dengan `from __future__ import annotations` untuk
-  test/referensi, dan .NET Framework 4.x untuk aplikasi.
+  untuk driver, dan .NET Framework 4.x untuk aplikasi.
 - Jangan menambah framework, paket, atau toolchain baru tanpa alasan yang jelas.
 - Pertahankan komentar yang menjelaskan alasan, bukan mengulang kode.
 - Teks UI dan dokumentasi berbahasa Indonesia; kode dan nama simbol mengikuti
@@ -84,8 +90,8 @@ Build output dan data uji besar sudah di-ignore. Jangan paksa menambahkannya:
 2. Buat perubahan kecil dan fokus; sertakan test untuk perilaku baru.
 3. Perbarui dokumentasi yang terdampak (`README.md`, `docs/`,
    `app/README.md`, `driver/README.md`).
-4. Pastikan `python -m unittest discover -s tests -v` lulus dan
-   `cli\build-cli.ps1` berhasil bila mengubah CLI/engine C.
+4. Pastikan `cli\build-cli.ps1` berhasil dan harness `ext4ctl` lulus bila
+   mengubah CLI/engine C.
 5. Buka PR dan isi checklist template. Jelaskan apa yang berubah, mengapa, dan
    bagaimana cara mengujinya.
 6. Untuk perubahan driver atau jalur tulis, sertakan bukti dari VHD/VM dan

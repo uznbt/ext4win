@@ -7,7 +7,6 @@
 **Akses filesystem ext4 dari Windows lewat CLI native C, aplikasi kontrol, dan driver kernel.**
 
 <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
-<a href="#status"><img alt="Tests: 138 passing" src="https://img.shields.io/badge/tests-138%20passing-brightgreen.svg"></a>
 <a href="#mulai-cepat"><img alt="Platform: Windows 10/11 x64" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4.svg"></a>
 <a href="#build-cli"><img alt="CLI: native C11" src="https://img.shields.io/badge/CLI-native%20C11-555555.svg"></a>
 <a href="https://github.com/uznbt/ext4win/releases"><img alt="Release" src="https://img.shields.io/github/v/release/uznbt/ext4win?label=release&amp;color=3fb950"></a>
@@ -18,8 +17,8 @@
 
 ext4win membuka partisi ext4 dari Windows. Komponen utama untuk pengguna adalah
 **`ext4win.exe`**, CLI native C11 yang membaca dan menulis image ext4 maupun
-partisi fisik tanpa Python, tanpa .NET, dan tanpa runtime tambahan. Aplikasi
-kontrol WinForms dan driver kernel tersedia untuk mount dan integrasi Windows.
+partisi fisik tanpa .NET dan tanpa runtime tambahan. Aplikasi kontrol WinForms
+dan driver kernel tersedia untuk mount dan integrasi Windows.
 
 > [!WARNING]
 > **Menulis ke partisi fisik selalu berisiko.** CLI meminta konfirmasi atau
@@ -78,8 +77,8 @@ mengimpor sertifikat, dan membuat service.
 .\ext4win.exe info part:auto
 ```
 
-Tidak ada `pip install`, tidak ada virtualenv, dan tidak perlu Python untuk
-menggunakan `ext4win.exe`.
+`ext4win.exe` mandiri: tidak ada paket, runtime, atau dependensi yang perlu
+dipasang untuk memakainya.
 
 ### Persyaratan
 
@@ -91,9 +90,8 @@ menggunakan `ext4win.exe`.
 | .NET Framework 4.x | Build aplikasi WinForms (`csc.exe`) |
 | WDK 10.0.26100 | Build driver kernel (opsional) |
 | WiX Toolset 6.0.2 | Build MSI (opsional) |
-| WinFsp 2.1+ | Mount read-only lewat adapter WinFsp (opsional) |
 
-Pengguna rilis tidak membutuhkan compiler, .NET, Python, atau WinFsp untuk
+Pengguna rilis tidak membutuhkan compiler, .NET, atau runtime lain untuk
 menjalankan CLI.
 
 ## Pemakaian CLI
@@ -242,15 +240,10 @@ Batasan penting:
   ulang dengan `e2fsck -D`.
 - Detail validasi partisi asli: [`docs/VALIDATION.md`](docs/VALIDATION.md).
 
-Broker service dan mount WinFsp tetap tersedia sebagai komponen eksperimental
-terpisah, tetapi bukan bagian dari jalur CLI native dan tidak dibutuhkan untuk
-pemakaian di atas. Lihat [`broker/README.md`](broker/README.md) dan
-[`docs/`](docs/) bila membutuhkannya.
-
 ## Build CLI
 
 Prasyarat: Windows + VS2022 Build Tools dengan komponen **Desktop development
-with C++**. Tidak perlu CMake atau Python.
+with C++**. Tidak perlu CMake atau NuGet.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1 -Version 0.2.1
@@ -306,12 +299,10 @@ Tambahkan `-DriverDir driver\out` bila driver ikut dipaketkan.
 | Engine ext4 C (`ext4core`) | Selesai; baca/tulis, extent, checksum, JBD2 replay/commit |
 | CLI native `ext4win.exe` | Selesai; image + raw device, perintah baca/tulis |
 | Parser MBR/EBR/GPT + probe ext4 | Selesai |
-| Uji tulis partisi fisik | Engine referensi tervalidasi pada CachyOS 40,2 GB; CLI native belum diuji di partisi fisik |
-| Broker service tanpa Administrator | Eksperimental; komponen Python/C# terpisah |
-| Mount WinFsp read-only | Tervalidasi; komponen Python terpisah |
+| Uji tulis partisi fisik | CLI native belum diuji di partisi fisik |
 | Driver kernel WDM read/write | Build + signing OK; runtime kernel belum divalidasi |
 | GUI + MSI | Build CI OK; install/uninstall belum diuji runtime |
-| Test suite | 138 test OK |
+| Harness native `ext4ctl` | Baca/tulis engine diuji manual pada image ext4 |
 
 Rincian validasi ada di [`docs/VALIDATION.md`](docs/VALIDATION.md).
 
@@ -335,25 +326,33 @@ ext4core/           engine ext4 portabel C
 app/                aplikasi kontrol WinForms + installer
 installer/          WiX Product.wxs + build-msi.ps1
 driver/             driver kernel WDM eksperimental
-broker/             broker raw disk eksperimental (C# + Python client)
-ext4ref/            engine referensi Python untuk pengembangan/uji
-tests/              unit test, harness ext4ctl, fixture VHD
+tests/              harness native ext4ctl.c
+scripts/            skrip fsck boot Linux
 docs/               arsitektur, keselamatan, validasi
 ```
 
 ## Pengembangan dan pengujian
 
-CLI native dan `ext4core` adalah jalur utama. Engine referensi Python
-(`ext4ref/`) dipertahankan untuk pengembangan, pembanding hasil, dan suite uji;
-**tidak diperlukan untuk menjalankan `ext4win.exe` atau instalasi pengguna**.
+Tidak ada dependensi runtime tambahan. `ext4core` diuji lewat harness native
+`tests/ext4ctl.c`, yang bisa dibangun dengan MSVC:
 
 ```powershell
-python -m unittest discover -s tests -v
+cl /nologo /W4 /Iext4core\include tests\ext4ctl.c `
+  ext4core\src\ext4_core.c ext4core\src\ext4_write.c `
+  ext4core\src\ext4_crc32c.c /Fe:tests\ext4ctl.exe
 ```
 
-Suite mencakup baca/tulis, extent, checksum, JBD2, HTree de-index, offset image,
-partisi/raw device, hardlink, symlink, file sparse > 4 GiB, broker, dan fixture
-VHD. Build engine C di Linux memakai GCC; build Windows memakai MSVC.
+Contoh pemakaian harness:
+
+```powershell
+tests\ext4ctl.exe image.ext4 info
+tests\ext4ctl.exe image.ext4 ls /
+tests\ext4ctl.exe image.ext4 mkdir /data
+```
+
+Build engine C di Linux memakai GCC dengan `_FILE_OFFSET_BITS=64` dan
+`_POSIX_C_SOURCE=200809L`. Setiap uji tulis harus diakhiri `e2fsck -fn` pada
+image/partisi yang sama dari Linux.
 
 ## Rilis
 

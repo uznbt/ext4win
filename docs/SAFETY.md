@@ -1,7 +1,7 @@
 # Keselamatan data
 
 Proyek ini menyentuh filesystem secara langsung. Satu bug bisa menghapus data.
-Aturan di bawah berlaku untuk engine userspace **dan** driver kernel.
+Aturan di bawah berlaku untuk CLI native `ext4win` **dan** driver kernel.
 
 ## Aturan wajib
 
@@ -12,44 +12,16 @@ Aturan di bawah berlaku untuk engine userspace **dan** driver kernel.
 4. Backup dulu. Untuk partisi asli, buat image dengan `dd` atau gunakan snapshot
    VM. Untuk image file, salin file tersebut.
 5. Jika filesystem ditandai `needs_recovery` (`INCOMPAT_RECOVER`) atau
-   `s_state` tidak clean, **jangan menulis** dari jalur Python atau broker.
-   Jalankan `e2fsck -f` di Linux. Engine C memang bisa me-replay journal
-   internal, tetapi fitur itu baru diuji user-mode dan belum divalidasi kernel,
-   jadi belum boleh diandalkan untuk data nyata.
-6. Engine Python hanya boleh menulis jika journal bersih (`journal: clean`) atau
-   tidak ada journal (`journal: none`). Journal kotor, journal external, orphan,
-   MMP, quota, dan project quota **ditolak** oleh jalur Python. Engine C
-   me-replay journal internal yang didukung saat mount R/W; journal external,
-   `ASYNC_COMMIT`, `FAST_COMMIT`, dan checksum v1 tetap **ditolak**.
-7. Setelah setiap operasi tulis: jalankan `e2fsck -fn <device>` di Linux.
+   `s_state` tidak clean, jangan menulis sebelum journal di-replay dan
+   `e2fsck` dijalankan. `ext4win recover` hanya me-replay journal internal yang
+   didukung; journal external, `ASYNC_COMMIT`, `FAST_COMMIT`, dan checksum
+   journal v1 tetap ditolak.
+6. Setelah setiap operasi tulis: jalankan `e2fsck -fn <device>` di Linux.
    Hasilnya harus bersih, tanpa prompt interaktif.
-8. Jangan melepas volume sistem `C:` atau volume yang dipakai pagefile saat
+7. Jangan melepas volume sistem `C:` atau volume yang dipakai pagefile saat
    mencoba mengosongkan drive letter untuk akses raw.
-9. Broker tanpa Administrator **hanya memindahkan elevasi**, bukan menghilangkan
-   risiko. Backup, larangan dua writer, pemeriksaan journal, dan `e2fsck -fn`
-   tetap wajib.
-
-## Untuk engine Python (M1)
-
-Engine membuka sumber dengan mode baca (`rb`) secara default. Mode tulis hanya
-aktif jika `writable=True` dan pemeriksaan berikut lolos:
-
-- `s_state` valid (`EXT4_VALID_FS`) dan `needs_recovery == 0`;
-- tidak ada `EXT4_ERROR_FS`, `RO_COMPAT_READONLY`, `RO_COMPAT_ORPHAN_PRESENT`;
-- journal `none` atau `clean` (JBD2 `s_start == 0`, bukan external);
-- tidak ada orphan inode, MMP, quota, atau project quota yang aktif;
-- grup 0 tidak berstatus `BLOCK_UNINIT` (grup kosong lain diinisialisasi lazy);
-- fitur `sparse_super2`, `meta_bg`, `bigalloc`, dan `inline_data` tidak aktif;
-- ukuran superblock tidak melebihi device/partisi.
-
-Penulisan metadata dilakukan **langsung tanpa commit jbd2**. Ini bukan operasi
-atomic: crash di tengah transaksi bisa meninggalkan filesystem tidak konsisten.
-Jika transaksi gagal, engine menandai `s_state` tidak clean dan tidak menulis
-bitmap/GDT setengah jadi.
-
-Direktori HTree (`EXT4_INDEX_FL`) ditulis dengan mengubahnya menjadi direktori
-linear. Ini menghindari split/merge `dx_node`, tetapi menghilangkan index.
-Jalankan `e2fsck -D` di Linux jika ingin meng-index ulang.
+8. `--force` / `EXT4WIN_ASSUME_YES=1` hanya melewati konfirmasi, bukan
+   pemeriksaan keselamatan filesystem.
 
 ## Akses partisi fisik (raw)
 
@@ -59,8 +31,6 @@ Jalankan `e2fsck -D` di Linux jika ingin meng-index ulang.
   volume ter-mount di disk yang sama. Lepaskan drive letter volume tersebut
   lebih dulu; jangan lepaskan volume sistem.
 - Gunakan perintah baca (`info`, `ls`, `cat`, `stat`) bila hanya ingin membaca.
-- `--force` hanya melewati konfirmasi, **bukan** melewati pemeriksaan
-  keselamatan filesystem.
 
 Periksa status journal dan izin tulis sebelum menulis:
 
@@ -94,102 +64,20 @@ Untuk pemeriksaan read-only tanpa live USB pada initramfs busybox, boot dengan
 `break=premount fsck.mode=skip`, lalu jalankan `e2fsck -fn` sebelum root
 di-mount. Rincian ada di [`VALIDATION.md`](VALIDATION.md).
 
-## Broker tanpa Administrator (service)
+## Batasan engine tulis
 
-Broker memungkinkan CLI berjalan sebagai user biasa, tetapi menambah permukaan
-keamanan yang harus dijaga:
-
-- Service `ext4win-broker` berjalan sebagai **`LocalSystem`** dan membuka raw
-  disk hanya untuk device/offset/size yang tercatat di
-  `C:\ProgramData\ext4win\broker.ini`.
-- Config dan binary **hanya bisa ditulis Administrator/SYSTEM**; user pemasang
-  hanya mendapat `(R)` pada config dan `(RX)` pada binary/direktori. Jangan
-  mengubah ACL ini.
-- Allowlist **hanya** bisa diubah dengan menjalankan ulang
-  `broker\install-broker.ps1` secara elevated. Jangan mengedit config manual.
-- Named pipe hanya menerima SID user pemasang + SYSTEM/Administrators;
-  `NT AUTHORITY\NETWORK` ditolak. Tidak ada listener jaringan.
-- Banyak reader boleh bersamaan; writer bersifat eksklusif.
-- `--force` / `EXT4WIN_ASSUME_YES=1` tetap **hanya** melewati konfirmasi.
-  Pemeriksaan journal, fitur filesystem, dan batas allowlist tidak dilewati.
-- Jalankan installer hanya dari source yang dipercaya. Siapa pun yang bisa
-  mengganti `Ext4WinBroker.exe` atau `broker.ini` efektif memiliki akses
-  SYSTEM ke raw disk.
-
-Jika broker di-uninstall, hentikan service dan hapus service sebelum mengganti
-binary. Opsi `-RemoveData` juga menghapus config/log.
-
-## Hasil validasi partisi asli (2026-10-27)
-
-Uji tulis pertama pada partisi ext4 asli sudah dilakukan pada `part:0:4`
-(CachyOS, 40,2 GB, `metadata_csum`, journal bersih):
-
-- backup 512 MB pertama + verifikasi SHA-256;
-- dry-run pada sparse image 40 GB dari metadata asli;
-- tulis `/ext4win-test.txt` (77 byte, inode 892, blok data 9283);
-- tulis kedua lewat broker sebagai user biasa: `/ext4win-broker-test.txt`
-  (156 byte, inode 901, blok data 9284);
-- baca balik identik, semua checksum superblock/GDT/bitmap/inode/dir tail valid;
-- free count konsisten, masing-masing tulis mengubah 8 blok dan semuanya berada
-  di dalam backup 512 MB;
-- service broker berjalan sebagai `LocalSystem`, StartMode `Auto`; ACL config
-  read-only untuk user terverifikasi;
-- 12 reader paralel + 8 proses CLI paralel berhasil; writer-lock eksklusif.
-
-Rincian dan hash ada di [`VALIDATION.md`](VALIDATION.md).
-
-**Status verifikasi:** `e2fsck -fn` sudah dijalankan secara valid dari
-initramfs systemd CachyOS sebelum root di-mount (2026-10-27 22:25), dengan
-`fsck.mode=force fsck.repair=no`. Kelima pass selesai; tidak ada error
-konsistensi. Satu pesan `Inode 2273492 extent tree ... Optimize? no` adalah
-saran optimasi non-fatal di luar area tulis ext4win (inode 892/901, blok
-≤ 9284). `fsck.fat` pada `/dev/sda1` (ESP) juga bersih; peringatan exFAT
-`/dev/sda5` berasal dari partisi lain dan bukan bagian validasi ini.
-
-Dua file uji sudah dihapus (diverifikasi 2026-10-29 lewat mount read-only).
-Jangan menjalankan e2fsck dari
-sistem yang sedang memakai partisi target (mis. root `/`); hasilnya tidak valid
-karena journal tidak di-replay. Jika ingin mengulang, gunakan live USB atau
-initramfs sebelum root di-mount.
-
-Pelajaran dari validasi:
-
-- Backup 512 MB hanya aman untuk perubahan di grup 0. Untuk operasi lain,
-  buat backup penuh atau snapshot; jangan mengandalkan backup sebagian.
-- GDT 64-byte menyimpan checksum bitmap 32-bit (low 16 di `0x18/0x1A`, high 16
-  di `0x38/0x3A`). Keduanya wajib ditulis; regression test mengunci hal ini.
-- Checksum inode, tail direktori, dan tail extent memakai seed per-inode yang
-  memasukkan `i_generation`, bukan hanya `s_csum_seed` dan nomor inode.
-- Writer hanya memperbarui primary superblock/GDT. Backup superblock/GDT di grup
-  lain masih kondisi lama; `e2fsck -n` tidak memperbaruinya. Jalankan
-  `e2fsck -fy`/`tune2fs` secara eksplisit hanya jika diperlukan.
-
-## Mount read-only WinFsp (File Explorer)
-
-Drive `Z:` dipakai untuk inspeksi dan copy read-only. Pertahanan berlapis:
-
-- device dibuka `writable=False` (broker tidak diizinkan menulis untuk mount
-  ini);
-- semua callback yang mengubah data (`write`, `set_file_size`, `rename`,
-  `delete`, `set_basic_info`) melempar `STATUS_MEDIA_WRITE_PROTECTED`;
-- volume dibuat dengan `read_only_volume=1`.
-
-Yang tetap harus diperhatikan:
-
-- **Jangan** mount saat CachyOS sedang berjalan, hibernasi, atau dalam keadaan
-  tidak bersih. Mount read-only tidak me-replay journal; hasil baca bisa tidak
-  konsisten. Journal partisi ini sudah diperiksa bersih.
-- WinFsp **bukan** pengganti `e2fsck`. Jangan gunakan drive ini untuk
-  memperbaiki filesystem.
-- Security descriptor adapter saat ini memberi `Everyone` akses penuh pada
-  volume read-only. Artinya **semua user lokal** yang bisa melihat drive dapat
-  membaca isi partisi. Pada mesin bersama, batasi descriptor atau gunakan CLI
-  dengan ACL yang sesuai.
-- WinFsp adalah driver kernel pihak ketiga bertanda tangan. Pemasangan butuh
-  Administrator, tetapi pemakaian harian dan auto-start tidak. Proses mount
-  yang berhenti hanya melepas drive; tidak menulis ke partisi.
-- Auto-start memakai shortcut Startup user dan `Z:` tetap. Hentikan dengan
-  `scripts\ext4win-winfsp-stop.ps1`.
+- Blok data ditulis langsung (ordered mode); metadata memakai transaksi JBD2.
+  Crash dapat menghilangkan operasi terakhir, tetapi integritas metadata
+  diverifikasi dengan `e2fsck`.
+- Backup superblock/GDT di grup lain tidak diperbarui.
+- Journal external, `ASYNC_COMMIT`, `FAST_COMMIT`, quota, project quota, MMP,
+  `bigalloc`, `inline_data`, `meta_bg`, `sparse_super2`, dan fitur yang belum
+  didukung ditolak untuk mode tulis.
+- Direktori HTree ditulis sebagai direktori linear (flag index dihapus) sampai
+  di-index ulang dengan `e2fsck -D`.
+- Status validasi: baca/tulis image dan replay journal sudah diuji dengan
+  `e2fsck -fn` bersih. Tulis partisi fisik dengan CLI native **belum**
+  dijalankan; jangan menganggapnya tervalidasi.
 
 ## Tanda bahaya pada image/partisi
 
@@ -209,7 +97,7 @@ Engine akan menolak atau memberi peringatan jika:
 
 ## Driver kernel `ext4drv`
 
-Driver kernel adalah jalur utama proyek. Aturan tambahan:
+Driver kernel adalah komponen eksperimental. Aturan tambahan:
 
 ### Install/uninstall driver
 
@@ -266,13 +154,12 @@ Remove-ItemProperty $k -Name AllowWrite -ErrorAction SilentlyContinue
 Remove-ItemProperty $k -Name WriteVolumeUuid -ErrorAction SilentlyContinue
 ```
 
-**Jangan pernah** memakai UUID partisi live `d61889ca48a14a0eb367f3bb4c68814b`
-selama validasi. Script `tests\validate_driver.ps1` menolak UUID tersebut dan
-hanya membuat/meng-attach VHD scratch di `C:\ProgramData\ext4drv-validation`.
+**Jangan pernah** memakai UUID partisi live
+`d61889ca48a14a0eb367f3bb4c68814b` selama validasi.
 
 ### Crash consistency
 
-Engine C sudah membuat transaksi JBD2 untuk metadata saat menulis
+Engine C membuat transaksi JBD2 untuk metadata saat menulis
 (descriptor/data/commit, flush, checkpoint, lalu membersihkan journal) dan
 me-replay JBD2 saat mount. Karena itu:
 
@@ -284,8 +171,9 @@ me-replay JBD2 saat mount. Karena itu:
   mount R/W berikutnya. Journal membantu konsistensi metadata, tetapi bukan
   pengganti fsck.
 
-Commit dan replay JBD2 sudah diuji user-mode, termasuk fault injection dan
-wrap-around journal. Validasi power-loss nyata di VM belum dilakukan.
+Commit dan replay JBD2 sudah diuji pada image user-mode, termasuk fault
+injection dan wrap-around journal. Validasi power-loss nyata di VM belum
+dilakukan.
 
 ### Batasan yang diketahui
 
@@ -294,11 +182,9 @@ wrap-around journal. Validasi power-loss nyata di VM belum dilakukan.
 - FCB di-key berdasarkan inode dengan satu path. Hardlink yang dibuka
   bersamaan dapat membuat delete/rename mengarah ke nama yang salah.
 - Belum ada orphan handling (filesystem dengan orphan ditolak), inline data,
-  bigalloc, quota, project, MMP, encrypt, casefold, atau verity. Commit dan
-  replay JBD2 sudah didukung dan diuji user-mode, tetapi belum diuji runtime
-  kernel atau power-loss nyata.
-- Driver belum pernah dijalankan di mesin ini; validasi runtime masih menunggu
-  test signing + reboot + hak Administrator.
+  bigalloc, quota, project, MMP, encrypt, casefold, atau verity.
+- Driver belum divalidasi runtime kernel. Jangan gunakan pada partisi Linux
+  produksi.
 
 ## Test signing (untuk driver kernel)
 
@@ -310,22 +196,11 @@ bcdedit /set testsigning on
 # reboot
 ```
 
-Setelah reboot, pasang sertifikat uji dan jalankan validasi scratch:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tests\validate_driver.ps1
-```
-
-Script akan menolak berjalan bila test signing belum aktif. Untuk mengaktifkan
-langsung dari script:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tests\validate_driver.ps1 -EnableTestSigning
-# reboot, lalu jalankan tanpa -EnableTestSigning
-```
-
-Jangan aktifkan test signing di mesin produksi. Secure Boot harus nonaktif
-(atau kebijakan test signing khusus) agar driver uji bisa dimuat.
+Setelah reboot, pasang sertifikat dan driver lewat `Ext4WinControl.exe`, lalu
+lakukan validasi manual pada VHD/VM sesuai
+[`../driver/README.md`](../driver/README.md). Jangan aktifkan test signing di
+mesin produksi. Secure Boot harus nonaktif (atau kebijakan test signing khusus)
+agar driver uji bisa dimuat.
 
 ## Lisensi & patent
 

@@ -93,7 +93,7 @@ di bawah `%ProgramFiles%\ext4win`. MSI tidak mengaktifkan test signing dan tidak
 membuat service; buka aplikasi lalu klik **Setup Otomatis**. Driver dipasang
 sebagai service filesystem, bukan lewat INF/PnP.
 
-CLI native bisa langsung dipakai tanpa Python setelah MSI terpasang:
+CLI native bisa langsung dipakai setelah MSI terpasang:
 
 ```powershell
 & "$env:ProgramFiles\ext4win\ext4win.exe" --version

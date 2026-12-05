@@ -39,7 +39,7 @@
     <rect width="500" height="36" rx="8" fill="#161b22" stroke="#21262d"/>
     <text x="16" y="23" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
       <tspan fill="#3fb950">$</tspan>
-      <tspan fill="#c9d1d9"> ext4ref ls part:0:4 /</tspan>
+      <tspan fill="#c9d1d9"> ext4win ls -l part:0:4 /</tspan>
     </text>
   </g>
 </svg>

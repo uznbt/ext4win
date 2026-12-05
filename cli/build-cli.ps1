@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Memakai compiler C dari Visual Studio Build Tools yang sudah terpasang
-    (vswhere + VsDevCmd). Tidak membutuhkan Python, CMake, atau NuGet.
+    (vswhere + VsDevCmd). Tidak membutuhkan CMake atau NuGet.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1
