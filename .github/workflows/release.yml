@@ -122,6 +122,8 @@ jobs:
         shell: powershell
         run: |
           New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Get-ChildItem .\dist -Filter *.wixpdb -File -ErrorAction SilentlyContinue |
+            Remove-Item -Force
           Copy-Item .\app\bin\Ext4WinControl.exe .\dist\Ext4WinControl.exe -Force
 
           if ($env:HAS_DRIVER -eq '1') {
