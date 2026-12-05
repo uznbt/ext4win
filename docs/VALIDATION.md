@@ -666,7 +666,8 @@ penandatanganan uji, harness user-mode, dan fixture VHD scratch.
 | Fixture scratch | `tests\scratch_vhd.py` membuat VHD fixed + MBR + partisi ext4 1 MiB |
 | Verifier | `tests\ext4verify.py`, `tests\verify_scratch_rw.py` |
 | Script runtime | `tests\validate_driver.ps1` (RO → RW → detach → verifikasi), termasuk hardlink |
-| Aplikasi kontrol | `app\Ext4WinControl.cs` + `app\build-app.ps1`; install/start/stop/uninstall, mount, policy tulis. Sumber selesai, belum dikompilasi/diuji di Windows |
+| Aplikasi kontrol | `app\Ext4WinControl.cs` + `app\build-app.ps1`; setup otomatis, install/start/stop/uninstall, mount, policy tulis. Sumber selesai, belum dikompilasi/diuji di Windows |
+| Installer/uninstaller | `app\install.ps1`, `app\uninstall.ps1`, `app\install.cmd`, `app\uninstall.cmd`; daftar di Settings > Apps, uninstall service + data + shortcut. Sumber selesai, belum diuji di Windows |
 
 Driver yang dibangun sudah memakai kebijakan tulis berlapis:
 

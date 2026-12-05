@@ -13,7 +13,7 @@ mount point Windows, dan policy tulis di registry.
 
 | Tab | Fungsi |
 |---|---|
-| **Status** | Status service `ext4drv`, test signing, `ImagePath`, policy tulis; install/update, start, stop, uninstall, pasang sertifikat uji. |
+| **Status** | Status service `ext4drv`, test signing, `ImagePath`, policy tulis; setup otomatis, install/update, start, stop, uninstall, pasang sertifikat uji. |
 | **Mount** | Daftar volume Windows, scan superblock ext4, baca UUID/label/block size, mount ke drive letter, unmount, buka Explorer. |
 | **Tulis** | Set `AllowWrite=1` + `WriteVolumeUuid`, ambil UUID dari volume terpilih, cabut izin tulis. |
 | **Log** | Log aksi dan output `sc.exe`/`mountvol.exe`/`fsutil.exe`/`certutil.exe`; juga ditulis ke `%ProgramData%\ext4win\control.log`. |
@@ -42,37 +42,64 @@ app\bin\Ext4WinControl.exe
 
 Manifest meminta `requireAdministrator`, jadi Windows akan menampilkan UAC.
 
+## Instalasi otomatis (Windows Settings)
+
+Installer menyalin aplikasi ke `%ProgramFiles%\ext4win`, membuat shortcut Start
+Menu, dan mendaftarkan `ext4win Control` di **Settings > Apps > Installed apps**:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File app\install.ps1
+```
+
+atau double-click `app\install.cmd`. Installer meminta UAC sendiri.
+
+Untuk sekaligus memasang driver uji:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File app\install.ps1 -InstallDriver -EnableTestSigning
+```
+
+- `-InstallDriver` menyalin driver + sertifikat, mengimpor sertifikat ke
+  `LocalMachine\Root` dan `TrustedPublisher`, lalu membuat service `ext4drv`.
+- `-EnableTestSigning` menjalankan `bcdedit /set testsigning on` bila test
+  signing belum aktif; reboot diperlukan sebelum driver bisa dijalankan.
+- Tanpa `-InstallDriver`, driver dipasang lewat tombol **Setup Otomatis** di
+  aplikasi.
+
+Uninstall dari Windows Settings: **Settings > Apps > Installed apps > ext4win
+Control > Uninstall**. Uninstaller menolak jika masih ada volume ext4
+ter-mount, lalu mencabut policy tulis, menghentikan dan menghapus service,
+menghapus data driver, shortcut, dan folder aplikasi. Sertifikat uji di
+certificate store tidak dihapus. Uninstaller juga bisa dijalankan manual lewat
+`app\uninstall.cmd` atau `app\uninstall.ps1`.
+
 ## Alur pemakaian
 
 1. Build driver lebih dulu (lihat `driver/README.md`) sehingga
    `driver\x64\Release\ext4drv\ext4drv.sys` ada. Pakai output MSBuild/WDK yang
    sudah ditandatangani, bukan `driver\build-driver.cmd` yang menghasilkan
    `.sys` unsigned.
-2. Aktifkan test signing (sekali), lalu reboot:
-
-   ```powershell
-   bcdedit /set testsigning on
-   ```
-
-3. Buka aplikasi → tab **Status** → **Sertifikat uji...** → pilih
-   `driver\x64\Release\ext4drv.cer`. Aplikasi mengimpor sertifikat ke
-   `LocalMachine\Root` dan `LocalMachine\TrustedPublisher` memakai
-   `certutil.exe`. Hanya lakukan pada VM/komputer uji.
-4. Pilih file `.sys`, klik **Install / Update**. Aplikasi:
+2. Buka aplikasi → tab **Status**, pilih file `.sys`, lalu klik
+   **Setup Otomatis**. Setup otomatis akan:
+   - menawarkan aktivasi test signing (perlu reboot) bila belum aktif;
+   - mengimpor sertifikat uji ke `LocalMachine\Root` dan
+     `LocalMachine\TrustedPublisher`;
    - menyalin driver ke `%ProgramData%\ext4win\driver\ext4drv.sys`;
-   - menyalin `ext4drv.cer` di sebelah driver (jika ada) ke folder instalasi;
-   - menghapus service lama (jika ada);
-   - membuat service filesystem `ext4drv` dengan `sc.exe`;
-   - menjalankan service dan menunggu status `Running`.
-5. Buka tab **Mount** → **Scan ext4** → pilih volume → pilih drive letter →
+   - membuat service filesystem `ext4drv` dan menjalankannya bila test signing
+     sudah aktif.
+   Jika test signing baru diaktifkan, reboot lalu klik **Start**.
+3. Tombol **Install / Update** tetap tersedia untuk instalasi manual tanpa
+   mengubah test signing. Tombol **Sertifikat uji...** bisa dipakai terpisah.
+4. Buka tab **Mount** → **Scan ext4** → pilih volume → pilih drive letter →
    **Mount**. Aplikasi memakai `mountvol.exe` dan menunggu `fsutil` melaporkan
    filesystem `ext4`.
-6. Untuk mode tulis: tab **Tulis** → **Ambil dari volume terpilih** → centang
+5. Untuk mode tulis: tab **Tulis** → **Ambil dari volume terpilih** → centang
    pernyataan → **Terapkan** → unmount/remount.
-7. Untuk melepas driver: unmount semua volume ext4 → tab **Status** →
-   **Uninstall**. Aplikasi mencabut policy tulis, menghentikan dan menghapus
-   service `ext4drv`, lalu menghapus file di `%ProgramData%\ext4win\driver`.
-   Sertifikat uji di certificate store **tidak** dihapus.
+6. Untuk melepas driver: unmount semua volume ext4 → tab **Status** →
+   **Uninstall driver**. Aplikasi mencabut policy tulis, menghentikan dan
+   menghapus service `ext4drv`, lalu menghapus file di
+   `%ProgramData%\ext4win\driver`. Sertifikat uji di certificate store **tidak**
+   dihapus.
 
 ### Uninstall manual
 
@@ -81,7 +108,10 @@ Jika aplikasi tidak bisa dipakai, jalankan sebagai Administrator:
 ```powershell
 sc.exe stop ext4drv
 sc.exe delete ext4drv
-Remove-Item -Recurse -Force "$env:ProgramData\ext4win\driver" -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$env:ProgramData\ext4win" -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$env:ProgramFiles\ext4win" -ErrorAction SilentlyContinue
+Remove-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ext4win' `
+  -Recurse -Force -ErrorAction SilentlyContinue
 ```
 
 Sertifikat uji tidak dihapus oleh perintah di atas. Hapus manual dari
@@ -109,6 +139,9 @@ Sertifikat uji tidak dihapus oleh perintah di atas. Hapus manual dari
 - Impor sertifikat uji juga meminta konfirmasi dan hanya boleh dilakukan pada
   VM/komputer uji. Sertifikat uji yang dipercaya dapat memuat driver yang
   ditandatangani dengan kunci tersebut; jangan impor sertifikat asing.
+- **Setup Otomatis** hanya mengubah test signing setelah konfirmasi eksplisit.
+  Reboot diperlukan sebelum driver bisa dimuat; aplikasi tidak melakukan reboot
+  otomatis.
 
 ## Batasan
 
@@ -123,5 +156,6 @@ Sertifikat uji tidak dihapus oleh perintah di atas. Hapus manual dari
   dan jangan pernah menyalin UUID partisi live.
 - Driver belum divalidasi runtime kernel. Jangan gunakan pada partisi Linux
   produksi; selalu pakai VHD/partisi uji dan backup.
-- Aplikasi belum diuji di Windows nyata dari lingkungan ini. Jika `csc.exe`
-  melaporkan error kompilasi, kirimkan outputnya untuk diperbaiki.
+- Aplikasi, `install.ps1`, `uninstall.ps1`, dan tombol **Setup Otomatis** belum
+  diuji di Windows nyata dari lingkungan ini. Jika `csc.exe` atau PowerShell
+  melaporkan error, kirimkan outputnya untuk diperbaiki.

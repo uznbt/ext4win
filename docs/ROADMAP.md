@@ -215,11 +215,13 @@ sampai `tests/validate_driver.ps1` lulus.
   memenuhi journal. Descriptor dipecah bila tag melebihi satu blok;
   wrap-around, checksum v2/v3, dan blok 1K/4K diuji user-mode.
 - Aplikasi kontrol WinForms (`app/Ext4WinControl.cs`, build dengan
-  `app/build-app.ps1`): install/start/stop/uninstall service, scan superblock
-  ext4, mount/unmount drive letter, baca UUID, dan atur `AllowWrite`/
-  `WriteVolumeUuid` dengan proteksi UUID partisi live dan UUID nol. Uninstall
-  mencabut policy, menghapus service, dan menghapus file driver. Sumber + build
-  script selesai; belum dikompilasi/diuji di Windows dari lingkungan ini.
+  `app/build-app.ps1`): setup otomatis, install/start/stop/uninstall service,
+  scan superblock ext4, mount/unmount drive letter, baca UUID, dan atur
+  `AllowWrite`/`WriteVolumeUuid` dengan proteksi UUID partisi live dan UUID
+  nol. Uninstall mencabut policy, menghapus service, dan menghapus file driver.
+  `app/install.ps1` mendaftarkan aplikasi di Settings > Apps dan menyediakan
+  `app/uninstall.ps1` untuk uninstall penuh. Sumber + script selesai; belum
+  dikompilasi/diuji di Windows dari lingkungan ini.
 - File > 4 GiB: fixture sparse 5 GiB (`ext4ref/mkfs.py` dengan `sparse=True`
   memakai `FSCTL_SET_SPARSE` di Windows), harness `pread`, dan test truncate
   hole + pwrite di atas 4 GiB. Verifier membaca image besar tanpa memuat

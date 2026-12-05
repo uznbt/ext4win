@@ -210,6 +210,18 @@ Engine akan menolak atau memberi peringatan jika:
 
 Driver kernel adalah jalur utama proyek. Aturan tambahan:
 
+### Install/uninstall driver
+
+- **Setup Otomatis** dan `app\install.ps1 -InstallDriver` hanya untuk
+  VM/komputer uji. Test signing tidak diaktifkan tanpa konfirmasi eksplisit.
+- Install/update dan uninstall ditolak jika masih ada volume ext4 ter-mount.
+  Unmount lewat aplikasi/Explorer lebih dulu.
+- Uninstall mencabut `AllowWrite`/`WriteVolumeUuid` sebelum menghentikan
+  service. Jika service tidak berhenti, jangan paksa hapus file driver;
+  unmount volume lalu ulangi.
+- Sertifikat uji di `LocalMachine\Root` dan `TrustedPublisher` tidak dihapus
+  otomatis. Hapus manual lewat `certlm.msc` setelah tidak diperlukan.
+
 ### Mode tulis berlapis
 
 1. Driver **selalu** mount read-only terlebih dahulu.

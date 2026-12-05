@@ -83,7 +83,7 @@ Proyek ini menyediakan akses **baca/tulis partisi ext4 dari Windows**.
 | Engine portable C (`ext4core/`) | C99 | Selesai |
 | Driver kernel Windows WDM (`ext4drv.sys`) | C (WDK) | Build + signing OK; runtime belum divalidasi |
 | Tulis dari kernel Windows (dengan commit JBD2) | C (WDK) | Kode + uji user-mode OK; runtime kernel pending |
-| Aplikasi kontrol GUI (service, mount, policy tulis) | C# WinForms | Sumber + build script; runtime belum diuji |
+| Aplikasi kontrol GUI (setup otomatis, service, mount, policy tulis, uninstall) | C# WinForms + PowerShell | Sumber + build script + installer Settings; runtime belum diuji |
 
 ---
 
@@ -428,6 +428,14 @@ broker/             Service raw disk broker (tanpa Administrator)
   resolve_source.py    Resolve part:/raw: saat installer elevated
   README.md            Arsitektur, keamanan, pemakaian, troubleshooting
 
+app/                Aplikasi kontrol WinForms + installer
+  Ext4WinControl.cs Panel kontrol service, mount, policy tulis, log
+  build-app.ps1     Build dengan csc.exe (.NET Framework 4.x)
+  install.ps1       Install ke Program Files + entri Settings > Apps
+  uninstall.ps1     Hapus service, data driver, shortcut, registry
+  install.cmd       Launcher installer (double-click)
+  uninstall.cmd     Launcher uninstaller (double-click)
+
 ext4core/           Engine portabel C (tanpa dependensi OS)
   include/          Header: ext4_types.h, ext4_core.h, ext4_blkdev.h, ext4_crc32c.h
   src/              ext4_core.c, ext4_write.c, ext4_crc32c.c
@@ -485,14 +493,35 @@ powershell -ExecutionPolicy Bypass -File app\build-app.ps1
 app\bin\Ext4WinControl.exe
 ```
 
+Instal ke Windows agar muncul di **Settings > Apps > Installed apps**:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File app\install.ps1
+```
+
+atau double-click `app\install.cmd`. Installer menyalin aplikasi ke
+`%ProgramFiles%\ext4win`, membuat shortcut, dan mendaftarkan uninstaller.
+
+Untuk sekaligus memasang driver uji:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File app\install.ps1 -InstallDriver -EnableTestSigning
+```
+
+Tanpa opsi itu, driver dipasang lewat tombol **Setup Otomatis** di aplikasi.
+Setup Otomatis menawarkan aktivasi test signing, mengimpor sertifikat uji,
+menyalin driver, dan membuat service; reboot diperlukan jika test signing baru
+diaktifkan.
+
 Aplikasi meminta Administrator lewat manifest. Mode tulis tetap default OFF dan
 hanya berlaku untuk UUID VHD/partisi uji setelah konfirmasi. Detail:
 [`app/README.md`](app/README.md).
 
-Uninstall dilakukan dari tab **Status** → **Uninstall**: aplikasi mencabut policy
-tulis, menghentikan dan menghapus service, lalu menghapus file driver di
-`%ProgramData%\ext4win\driver`. Sertifikat uji di certificate store tidak ikut
-dihapus.
+Uninstall lewat **Settings > Apps > Installed apps > ext4win Control** akan
+mencabut policy tulis, menghapus service dan data driver, shortcut, serta folder
+aplikasi. Uninstaller menolak jika masih ada volume ext4 ter-mount. Tombol
+**Uninstall driver** di tab Status hanya melepas service/driver. Sertifikat uji
+di certificate store tidak dihapus otomatis.
 
 ## Rilis
 

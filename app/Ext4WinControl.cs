@@ -184,12 +184,13 @@ namespace Ext4Win.Control
             browse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             service.Controls.Add(browse);
 
-            service.Controls.Add(MakeButton("Install / Update", 15, 65, 135, InstallDriver));
-            service.Controls.Add(MakeButton("Start", 160, 65, 80, StartDriver));
-            service.Controls.Add(MakeButton("Stop", 250, 65, 80, StopDriver));
-            service.Controls.Add(MakeButton("Refresh", 340, 65, 80, RefreshStatusClick));
-            service.Controls.Add(MakeButton("Sertifikat uji...", 430, 65, 120, InstallCertificate));
-            service.Controls.Add(MakeButton("Uninstall", 560, 65, 100, UninstallDriver));
+            service.Controls.Add(MakeButton("Setup Otomatis", 15, 65, 130, AutomaticSetup));
+            service.Controls.Add(MakeButton("Install / Update", 155, 65, 135, InstallDriver));
+            service.Controls.Add(MakeButton("Start", 300, 65, 80, StartDriver));
+            service.Controls.Add(MakeButton("Stop", 390, 65, 80, StopDriver));
+            service.Controls.Add(MakeButton("Refresh", 480, 65, 80, RefreshStatusClick));
+            service.Controls.Add(MakeButton("Sertifikat uji...", 570, 65, 120, InstallCertificate));
+            service.Controls.Add(MakeButton("Uninstall driver", 700, 65, 120, UninstallDriver));
 
             _serviceStateLabel = MakeValueLabel(service, "Status:", 15, 108);
             _testSigningLabel = MakeValueLabel(service, "Test signing:", 15, 130);
@@ -214,24 +215,21 @@ namespace Ext4Win.Control
             guideText.Size = new Size(950, 290);
             guideText.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             guideText.Text =
-                "1. Aktifkan test signing (sekali):" + Environment.NewLine +
-                "      bcdedit /set testsigning on" + Environment.NewLine +
-                "   lalu reboot." + Environment.NewLine + Environment.NewLine +
-                "2. Klik Sertifikat uji..., pilih ext4drv.cer hasil build WDK." + Environment.NewLine +
-                "   Hanya lakukan pada VM/komputer uji. Sertifikat masuk ke Root dan" + Environment.NewLine +
-                "   TrustedPublisher LocalMachine." + Environment.NewLine + Environment.NewLine +
-                "3. Pilih ext4drv.sys hasil build WDK, klik Install / Update." + Environment.NewLine +
-                "   Aplikasi menyalin driver ke " + Path.Combine(DataDir, "driver") + Environment.NewLine +
-                "   lalu membuat service filesystem ext4drv." + Environment.NewLine + Environment.NewLine +
-                "4. Buka tab Mount, klik Scan ext4, pilih volume, lalu Mount." + Environment.NewLine +
+                "1. Pilih ext4drv.sys hasil build WDK, lalu klik Setup Otomatis." + Environment.NewLine +
+                "   Setup menawarkan test signing, mengimpor sertifikat uji, menyalin" + Environment.NewLine +
+                "   driver ke " + Path.Combine(DataDir, "driver") + ", dan membuat" + Environment.NewLine +
+                "   service filesystem ext4drv. Reboot bila test signing baru aktif." + Environment.NewLine + Environment.NewLine +
+                "2. Tombol Install / Update dan Sertifikat uji... tersedia untuk langkah" + Environment.NewLine +
+                "   manual. Hanya lakukan pada VM/komputer uji." + Environment.NewLine + Environment.NewLine +
+                "3. Buka tab Mount, klik Scan ext4, pilih volume, lalu Mount." + Environment.NewLine +
                 "   Mode baca/tulis ditentukan policy, bukan tombol mount." + Environment.NewLine + Environment.NewLine +
-                "5. Mode tulis default OFF. Aktifkan hanya di tab Tulis, dengan UUID" + Environment.NewLine +
+                "4. Mode tulis default OFF. Aktifkan hanya di tab Tulis, dengan UUID" + Environment.NewLine +
                 "   VHD/partisi uji yang disposable. Unmount/remount setelah mengubah policy." + Environment.NewLine + Environment.NewLine +
-                "6. UUID partisi Linux live " + LiveUuid + Environment.NewLine +
+                "5. UUID partisi Linux live " + LiveUuid + Environment.NewLine +
                 "   dilindungi dan tidak bisa dipakai untuk mode tulis dari aplikasi ini." + Environment.NewLine + Environment.NewLine +
-                "7. Untuk melepas driver: unmount semua volume ext4, lalu klik Uninstall" + Environment.NewLine +
-                "   di tab Status. Policy tulis dicabut dan service dihapus." + Environment.NewLine + Environment.NewLine +
-                "8. Selalu backup. Driver ini belum divalidasi runtime kernel; lihat" + Environment.NewLine +
+                "6. Uninstall penuh: Settings > Apps > Installed apps > ext4win Control." + Environment.NewLine +
+                "   Tombol Uninstall driver di tab Status hanya melepas service dan file driver." + Environment.NewLine + Environment.NewLine +
+                "7. Selalu backup. Driver ini belum divalidasi runtime kernel; lihat" + Environment.NewLine +
                 "   docs/VALIDATION.md dan driver/README.md.";
             guide.Controls.Add(guideText);
 
@@ -524,6 +522,83 @@ namespace Ext4Win.Control
                 "Install driver", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (confirm != DialogResult.Yes) return;
 
+            RunInstall(source, true);
+        }
+
+        private void AutomaticSetup(object sender, EventArgs e)
+        {
+            if (_busy) return;
+            string source = _driverPath.Text.Trim();
+            if (source.Length == 0 || !File.Exists(source))
+            {
+                MessageBox.Show("File .sys tidak ditemukan. Pilih ext4drv.sys hasil build WDK.",
+                    "ext4win Control", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            string mounted = MountedExt4Letters();
+            if (mounted.Length > 0)
+            {
+                ShowError("Masih ada volume ext4 ter-mount (" + mounted + "). " +
+                          "Unmount dulu sebelum setup driver.");
+                return;
+            }
+
+            DialogResult confirm = MessageBox.Show(
+                "Setup otomatis akan:\n" +
+                "- mengaktifkan test signing bila belum aktif (perlu reboot),\n" +
+                "- mengimpor sertifikat uji ke LocalMachine\\Root dan TrustedPublisher,\n" +
+                "- menyalin driver dan membuat service ext4drv.\n\n" +
+                "Hanya untuk VM/komputer uji. Lanjutkan?",
+                "Setup otomatis", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (confirm != DialogResult.Yes) return;
+
+            bool testSigningChanged = false;
+            bool? testSigning = TestSigningEnabled();
+            if (testSigning == false)
+            {
+                DialogResult enable = MessageBox.Show(
+                    "Test signing belum aktif. Aktifkan sekarang?\n\n" +
+                    "Windows harus di-reboot sebelum driver bisa dimuat. " +
+                    "Jangan lakukan pada mesin produksi.",
+                    "Aktifkan test signing", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (enable != DialogResult.Yes)
+                {
+                    ShowError("Setup dibatalkan: test signing belum aktif.");
+                    return;
+                }
+
+                ProcessResult bcd = RunProcess("bcdedit.exe", "/set testsigning on", 20000);
+                Log("bcdedit testsigning: " + bcd.Output);
+                if (bcd.ExitCode != 0)
+                {
+                    ShowError("Gagal mengaktifkan test signing.\n\n" + bcd.Output);
+                    return;
+                }
+                testSigningChanged = true;
+            }
+            else if (testSigning == null)
+            {
+                DialogResult cont = MessageBox.Show(
+                    "Status test signing tidak diketahui (bcdedit gagal). Lanjutkan setup?",
+                    "Test signing", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (cont != DialogResult.Yes) return;
+            }
+
+            string certificate = FindCertificatePath();
+            if (certificate.Length == 0 || !File.Exists(certificate))
+            {
+                ShowError("Sertifikat uji ext4drv.cer tidak ditemukan di sebelah driver. " +
+                          "Pilih file .cer lewat tombol Sertifikat uji... terlebih dahulu.");
+                return;
+            }
+
+            if (!ImportCertificateCore(certificate)) return;
+            RunInstall(source, !testSigningChanged);
+        }
+
+        private bool RunInstall(string source, bool startService)
+        {
             _busy = true;
             UseWaitCursor = true;
             try
@@ -538,7 +613,7 @@ namespace Ext4Win.Control
                     if (!WaitForServiceState("Stopped", 20))
                     {
                         ShowError("Service tidak berhenti. Unmount semua volume ext4 lalu coba lagi.");
-                        return;
+                        return false;
                     }
                 }
 
@@ -578,7 +653,7 @@ namespace Ext4Win.Control
                     {
                         ShowError("Service ext4drv masih ada setelah dihapus. " +
                                   "Restart Windows lalu coba lagi.");
-                        return;
+                        return false;
                     }
                 }
 
@@ -590,7 +665,16 @@ namespace Ext4Win.Control
                 if (create.ExitCode != 0)
                 {
                     ShowError("Gagal membuat service ext4drv.\n\n" + create.Output);
-                    return;
+                    return false;
+                }
+
+                if (!startService)
+                {
+                    Log("Service dibuat; start ditunda sampai reboot.");
+                    MessageBox.Show("Service ext4drv terpasang. Reboot Windows, " +
+                        "lalu klik Start di tab Status.",
+                        "ext4win Control", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return true;
                 }
 
                 Log("Menjalankan service ext4drv...");
@@ -600,22 +684,24 @@ namespace Ext4Win.Control
                 {
                     ShowError("Gagal menjalankan driver.\n\n" + start.Output +
                               "\n\nCek test signing, tanda tangan driver, dan Event Viewer.");
-                    return;
+                    return false;
                 }
 
                 if (!WaitForServiceState("Running", 20))
                 {
                     ShowError("Driver tidak mencapai status Running. Cek Event Viewer/Driver Verifier.");
-                    return;
+                    return false;
                 }
 
                 MessageBox.Show("Service ext4drv terpasang dan berjalan.",
                     "ext4win Control", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return true;
             }
             catch (Exception ex)
             {
                 Log("Install gagal: " + ex);
                 ShowError("Install gagal:\n" + ex.Message);
+                return false;
             }
             finally
             {
@@ -764,19 +850,7 @@ namespace Ext4Win.Control
             UseWaitCursor = true;
             try
             {
-                string[] stores = new string[] { "Root", "TrustedPublisher" };
-                foreach (string store in stores)
-                {
-                    ProcessResult result = RunProcess("certutil.exe",
-                        "-addstore -f " + store + " " + Quote(certificate), 30000);
-                    Log("certutil " + store + ": " + result.Output);
-                    if (result.ExitCode != 0)
-                    {
-                        ShowError("Gagal memasang sertifikat ke " + store + ".\n\n" +
-                                  result.Output);
-                        return;
-                    }
-                }
+                if (!ImportCertificateCore(certificate)) return;
                 MessageBox.Show("Sertifikat uji terpasang. Reboot jika test signing " +
                     "baru diaktifkan.", "ext4win Control", MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
@@ -791,6 +865,24 @@ namespace Ext4Win.Control
                 UseWaitCursor = false;
                 _busy = false;
             }
+        }
+
+        private bool ImportCertificateCore(string certificate)
+        {
+            string[] stores = new string[] { "Root", "TrustedPublisher" };
+            foreach (string store in stores)
+            {
+                ProcessResult result = RunProcess("certutil.exe",
+                    "-addstore -f " + store + " " + Quote(certificate), 30000);
+                Log("certutil " + store + ": " + result.Output);
+                if (result.ExitCode != 0)
+                {
+                    ShowError("Gagal memasang sertifikat ke " + store + ".\n\n" +
+                              result.Output);
+                    return false;
+                }
+            }
+            return true;
         }
 
         private string FindCertificatePath()
