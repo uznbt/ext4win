@@ -570,6 +570,8 @@ membuat EXE + MSI berisi aplikasi saja; driver bisa dibangun lokal dengan
 `driver\build-driver.cmd` atau `msbuild`.
 
 Rilis tersedia di
-[GitHub Releases](https://github.com/uznbt/ext4win/releases). Driver di zip
+[GitHub Releases](https://github.com/uznbt/ext4win/releases). Rilis pertama
+dengan binary Windows adalah
+[v0.2.1](https://github.com/uznbt/ext4win/releases/tag/v0.2.1). Driver di zip
 adalah build uji yang ditandatangani sertifikat sementara runner; jangan
 menganggapnya sebagai driver produksi. Selalu uji di VM/VHD dengan test signing.

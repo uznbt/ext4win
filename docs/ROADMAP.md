@@ -224,8 +224,8 @@ sampai `tests/validate_driver.ps1` lulus.
   `installer/build-msi.ps1` membuat MSI per-machine; helper
   `app/Ext4WinCleanup.cs` menangani uninstall MSI dengan guard volume ext4.
   `.github/workflows/release.yml` membangun EXE, MSI, dan driver uji di runner
-  Windows. Sumber + script selesai; build CI/MSI belum diuji runtime dari
-  lingkungan ini.
+  Windows. Build CI v0.2.1 berhasil menghasilkan ketiga artefak; install/uninstall
+  MSI belum diuji runtime.
 - File > 4 GiB: fixture sparse 5 GiB (`ext4ref/mkfs.py` dengan `sparse=True`
   memakai `FSCTL_SET_SPARSE` di Windows), harness `pread`, dan test truncate
   hole + pwrite di atas 4 GiB. Verifier membaca image besar tanpa memuat
