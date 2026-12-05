@@ -25,6 +25,9 @@ if (-not $OutputDir) {
 }
 $OutputDir = [IO.Path]::GetFullPath($OutputDir)
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
+foreach ($stale in @('ext4drv.sys', 'ext4drv.inf', 'ext4drv.cer')) {
+    Remove-Item -Path (Join-Path $OutputDir $stale) -Force -ErrorAction SilentlyContinue
+}
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path $vswhere)) {
@@ -147,9 +150,16 @@ if (-not $signtool) {
     throw 'signtool.exe tidak ditemukan.'
 }
 
-& $signtool sign /fd SHA256 /ph /f $pfxPath /p $password $sysPath
+& $signtool sign /fd SHA256 /f $pfxPath /p $password $sysPath
 if ($LASTEXITCODE -ne 0) {
     throw "Signing driver gagal (exit $LASTEXITCODE)."
+}
+
+foreach ($name in @('ext4drv.sys', 'ext4drv.inf', 'ext4drv.cer')) {
+    $path = Join-Path $OutputDir $name
+    if (-not (Test-Path $path)) {
+        throw "Output driver tidak lengkap: $path"
+    }
 }
 
 Remove-Item -Path $pfxPath -Force -ErrorAction SilentlyContinue

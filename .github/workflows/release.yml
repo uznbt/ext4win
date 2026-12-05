@@ -78,7 +78,9 @@ jobs:
         id: driver
         shell: powershell
         run: |
-          if (Test-Path .\driver\out\ext4drv.sys) {
+          $driverFiles = @('ext4drv.sys', 'ext4drv.inf', 'ext4drv.cer') |
+            ForEach-Object { Join-Path .\driver\out $_ }
+          if (@($driverFiles | Where-Object { Test-Path $_ }).Count -eq 3) {
             Add-Content -Path $env:GITHUB_ENV -Value 'HAS_DRIVER=1' -Encoding ASCII
             Add-Content -Path $env:GITHUB_ENV `
               -Value ('DRIVER_DIR=' + (Resolve-Path .\driver\out).Path) -Encoding ASCII

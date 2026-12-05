@@ -396,7 +396,7 @@ namespace Ext4Win.Control
             return label;
         }
 
-        private static Label MakeValueLabel(Control parent, string caption, int x, int y)
+        private static Label MakeValueLabel(System.Windows.Forms.Control parent, string caption, int x, int y)
         {
             Label cap = MakeLabel(caption, x, y, 105);
             cap.Font = new Font(cap.Font, FontStyle.Bold);
