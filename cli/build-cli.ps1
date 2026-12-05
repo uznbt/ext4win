@@ -60,14 +60,14 @@ $clArgs = @(
     '/std:c11',
     '/D_CRT_SECURE_NO_WARNINGS',
     ('/DEXT4WIN_VERSION=\"' + $Version + '\"'),
-    ('/I"' + (Join-Path $repoRoot 'ext4core\include') + '"'),
-    ('/I"' + $cliDir + '"'),
-    ('/Fe:"' + $Output + '"'),
+    ('/I' + (Join-Path $repoRoot 'ext4core\include')),
+    ('/I' + $cliDir),
+    ('/Fe:' + $Output),
     '/link',
     'shell32.lib'
 )
 foreach ($source in $sources) {
-    $clArgs += ('"' + $source + '"')
+    $clArgs += $source
 }
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -93,10 +93,32 @@ else {
     if (-not (Test-Path $vsDevCmd)) {
         throw "VsDevCmd.bat tidak ditemukan: $vsDevCmd"
     }
-    $commandLine = 'call "{0}" -arch=x64 -host_arch=x64 >nul && cl.exe {1}' -f `
-        $vsDevCmd, ($clArgs -join ' ')
     Write-Host "Memakai MSVC dari $installation ..."
-    & cmd.exe /d /s /c $commandLine
+    $envCommand = 'call "{0}" -arch=x64 -host_arch=x64 >nul && set' -f $vsDevCmd
+    $envLines = & cmd.exe /d /s /c $envCommand
+    if ($LASTEXITCODE -ne 0) {
+        throw "Gagal menyiapkan environment MSVC (exit $LASTEXITCODE)."
+    }
+    foreach ($line in $envLines) {
+        if ($line -match '^([^=]+)=(.*)$') {
+            [Environment]::SetEnvironmentVariable($matches[1], $matches[2])
+        }
+    }
+    $clPath = ''
+    if ($env:VCToolsInstallDir) {
+        $candidate = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64\cl.exe'
+        if (Test-Path $candidate) {
+            $clPath = $candidate
+        }
+    }
+    if (-not $clPath) {
+        $cl = Get-Command 'cl.exe' -ErrorAction SilentlyContinue
+        if ($cl) { $clPath = $cl.Source }
+    }
+    if (-not $clPath) {
+        throw 'cl.exe tidak ditemukan setelah VsDevCmd dijalankan.'
+    }
+    & $clPath @clArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Kompilasi CLI gagal (exit $LASTEXITCODE)."
     }
