@@ -13,8 +13,7 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <shellapi.h>
-#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "advapi32.lib")
 #else
 #include <unistd.h>
 #endif
@@ -140,7 +139,17 @@ static void feature_list(const ext4_super_block_t *sb, char *buf, size_t size) {
 
 static int is_admin(void) {
 #if defined(_WIN32)
-    return IsUserAnAdmin() ? 1 : 0;
+    BOOL member = FALSE;
+    SID_IDENTIFIER_AUTHORITY authority = SECURITY_NT_AUTHORITY;
+    PSID admin_group = NULL;
+    if (AllocateAndInitializeSid(&authority, 2,
+                                 SECURITY_BUILTIN_DOMAIN_RID,
+                                 DOMAIN_ALIAS_RID_ADMINS,
+                                 0, 0, 0, 0, 0, 0, &admin_group)) {
+        (void)CheckTokenMembership(NULL, admin_group, &member);
+        FreeSid(admin_group);
+    }
+    return member ? 1 : 0;
 #else
     return geteuid() == 0 ? 1 : 0;
 #endif

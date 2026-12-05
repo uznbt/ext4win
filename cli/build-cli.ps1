@@ -67,7 +67,7 @@ $clArgs = @(
 foreach ($source in $sources) {
     $clArgs += $source
 }
-$clArgs += @('/link', 'shell32.lib')
+$clArgs += @('/link', 'advapi32.lib')
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $clOnPath = Get-Command 'cl.exe' -ErrorAction SilentlyContinue
