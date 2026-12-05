@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="ext4win Control"
+           Manufacturer="uznbt"
+           Version="$(var.Version)"
+           Language="1033"
+           UpgradeCode="4093fc85-be21-4094-a6ad-86a9b5b8cbb7"
+           Scope="perMachine">
+
+    <MajorUpgrade DowngradeErrorMessage="Versi ext4win Control yang lebih baru sudah terpasang." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <Feature Id="MainFeature" Title="ext4win Control" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+<?ifdef DriverDir?>
+      <ComponentGroupRef Id="DriverFiles" />
+<?endif?>
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <CustomAction Id="UninstallCleanup"
+                  FileRef="CleanupExeFile"
+                  ExeCommand="uninstall"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="check" />
+
+    <InstallExecuteSequence>
+      <Custom Action="UninstallCleanup" Before="RemoveFiles">REMOVE="ALL"</Custom>
+    </InstallExecuteSequence>
+  </Package>
+
+  <Fragment>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="ext4win">
+        <Directory Id="DRIVERFOLDER" Name="driver" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ProgramMenuDir" Name="ext4win" />
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Component Id="AppExeComponent" Guid="{fbefb1c7-e9d9-4877-8601-d9e0cbab2cee}">
+        <File Id="AppExeFile" Source="$(var.AppExe)" KeyPath="yes" />
+      </Component>
+      <Component Id="CleanupExeComponent" Guid="{2e232ca3-577b-49c1-98dc-8af628701a6a}">
+        <File Id="CleanupExeFile" Source="$(var.CleanupExe)" KeyPath="yes" />
+      </Component>
+      <Component Id="ReadmeComponent" Guid="{e8053a99-cf7b-40df-b49b-e684939b102d}">
+        <File Id="ReadmeFile" Source="$(var.ReadmeFile)" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+<?ifdef DriverDir?>
+  <Fragment>
+    <ComponentGroup Id="DriverFiles" Directory="DRIVERFOLDER">
+      <Component Id="DriverFilesComponent" Guid="{6e82056b-9f41-40bd-8716-6e520eec165b}">
+        <File Id="DriverSysFile" Source="$(var.DriverDir)\ext4drv.sys" KeyPath="yes" />
+        <File Id="DriverInfFile" Source="$(var.DriverDir)\ext4drv.inf" />
+        <File Id="DriverCerFile" Source="$(var.DriverDir)\ext4drv.cer" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+<?endif?>
+
+  <Fragment>
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuDir"
+               Guid="{4ede47aa-e9e0-4225-8c6d-487d1b7f6fe0}">
+      <Shortcut Id="StartMenuShortcutLink"
+                Name="Ext4Win Control"
+                Description="Panel kontrol driver ext4drv"
+                Target="[INSTALLFOLDER]Ext4WinControl.exe"
+                WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="RemoveProgramMenuDir" Directory="ProgramMenuDir" On="uninstall" />
+      <RegistryValue Root="HKLM" Key="Software\ext4win\Control"
+                     Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Component Id="DesktopShortcut" Directory="DesktopFolder"
+               Guid="{5cdac3f4-2a07-4691-a040-2f880c8e68d7}">
+      <Shortcut Id="DesktopShortcutLink"
+                Name="Ext4Win Control"
+                Description="Panel kontrol driver ext4drv"
+                Target="[INSTALLFOLDER]Ext4WinControl.exe"
+                WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKLM" Key="Software\ext4win\Control"
+                     Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Fragment>
+</Wix>

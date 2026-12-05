@@ -221,6 +221,13 @@ Driver kernel adalah jalur utama proyek. Aturan tambahan:
   unmount volume lalu ulangi.
 - Sertifikat uji di `LocalMachine\Root` dan `TrustedPublisher` tidak dihapus
   otomatis. Hapus manual lewat `certlm.msc` setelah tidak diperlukan.
+- MSI dari release memakai `Ext4WinCleanup.exe` saat uninstall. Helper itu
+  menolak uninstall jika masih ada drive ext4 ter-mount, mencabut policy,
+  menghentikan/menghapus service, lalu menghapus data driver. Jangan mencampur
+  MSI dengan `install.ps1`/`uninstall.ps1` pada mesin yang sama.
+- Driver di zip release adalah build uji dengan sertifikat sementara runner
+  GitHub. Jangan memakai sertifikat itu untuk mesin produksi; verifikasi hash
+  dan uji hanya di VM/VHD dengan test signing.
 
 ### Mode tulis berlapis
 

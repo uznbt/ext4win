@@ -502,6 +502,18 @@ powershell -ExecutionPolicy Bypass -File app\install.ps1
 atau double-click `app\install.cmd`. Installer menyalin aplikasi ke
 `%ProgramFiles%\ext4win`, membuat shortcut, dan mendaftarkan uninstaller.
 
+Alternatifnya, pasang MSI dari release:
+
+```powershell
+msiexec /i ext4win-Control-0.2.0-x64.msi
+```
+
+MSI memasang aplikasi, driver uji (bila tersedia di paket), shortcut, dan entri
+Settings > Apps. MSI **tidak** mengaktifkan test signing atau membuat service;
+buka aplikasi lalu klik **Setup Otomatis**. Uninstall lewat Settings > Apps
+memakai helper yang menolak uninstall jika masih ada volume ext4 ter-mount.
+Jangan mencampur instalasi MSI dengan `app\install.ps1` pada mesin yang sama.
+
 Untuk sekaligus memasang driver uji:
 
 ```powershell
@@ -523,9 +535,41 @@ aplikasi. Uninstaller menolak jika masih ada volume ext4 ter-mount. Tombol
 **Uninstall driver** di tab Status hanya melepas service/driver. Sertifikat uji
 di certificate store tidak dihapus otomatis.
 
+### Build MSI lokal
+
+MSI membutuhkan WiX Toolset v6:
+
+```powershell
+dotnet tool install --global wix --version 6.0.2
+powershell -ExecutionPolicy Bypass -File installer\build-msi.ps1 `
+  -Version 0.2.0 `
+  -AppExe app\bin\Ext4WinControl.exe `
+  -CleanupExe app\bin\Ext4WinCleanup.exe `
+  -ReadmeFile app\README.md
+```
+
+Tambahkan `-DriverDir driver\out` jika ingin memasukkan `ext4drv.sys`,
+`ext4drv.inf`, dan `ext4drv.cer` ke MSI.
+
 ## Rilis
 
-Rilis source-only tersedia di
-[GitHub Releases](https://github.com/uznbt/ext4win/releases). Binary driver dan
-aplikasi tidak disertakan karena harus dibangun di Windows dengan WDK/MSBuild
-dan ditandatangani untuk test signing; lihat instruksi build di atas.
+GitHub Actions (`.github/workflows/release.yml`) membangun artefak Windows saat
+tag `v*` di-push, atau lewat **Actions > Build Windows release > Run workflow**.
+Artefak yang dihasilkan:
+
+| File | Isi |
+|---|---|
+| `Ext4WinControl.exe` | Aplikasi kontrol portable |
+| `ext4win-Control-<versi>-x64.msi` | Installer per-machine, shortcut, entri Settings > Apps |
+| `ext4win-driver-<versi>-x64.zip` | `ext4drv.sys` + `.inf` + `.cer` hasil build WDK, bila build driver berhasil |
+| `SHA256SUMS.txt` | Checksum SHA-256 |
+
+Workflow memakai `csc.exe` .NET Framework untuk aplikasi, WiX untuk MSI, dan
+WDK di runner Windows untuk driver. Jika instalasi WDK gagal, workflow tetap
+membuat EXE + MSI berisi aplikasi saja; driver bisa dibangun lokal dengan
+`driver\build-driver.cmd` atau `msbuild`.
+
+Rilis tersedia di
+[GitHub Releases](https://github.com/uznbt/ext4win/releases). Driver di zip
+adalah build uji yang ditandatangani sertifikat sementara runner; jangan
+menganggapnya sebagai driver produksi. Selalu uji di VM/VHD dengan test signing.

@@ -1,0 +1,157 @@
+name: Build Windows release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versi rilis (x.y.z)'
+        required: true
+        default: '0.2.0'
+      publish_release:
+        description: 'Buat/update GitHub Release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  DEFAULT_VERSION: '0.2.0'
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Tentukan versi
+        shell: powershell
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:REF_TYPE -eq 'tag') {
+            $version = $env:REF_NAME.TrimStart('v')
+          }
+          elseif ($env:INPUT_VERSION) {
+            $version = $env:INPUT_VERSION
+          }
+          else {
+            $version = $env:DEFAULT_VERSION
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Versi tidak valid: $version"
+          }
+          Add-Content -Path $env:GITHUB_ENV -Value "VERSION=$version" -Encoding ASCII
+          Write-Host "Versi: $version"
+
+      - name: Build aplikasi
+        shell: powershell
+        run: .\app\build-app.ps1
+
+      - name: Install WDK
+        continue-on-error: true
+        shell: powershell
+        run: |
+          if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
+            winget install --id Microsoft.WindowsWDK.10.0.26100 --exact --silent `
+              --source winget --accept-package-agreements --accept-source-agreements `
+              --disable-interactivity
+          }
+          else {
+            choco install windowsdriverkit10 -y --no-progress
+          }
+
+      - name: Build driver uji
+        continue-on-error: true
+        shell: powershell
+        run: .\driver\build-driver-ci.ps1 -OutputDir .\driver\out
+
+      - name: Cek driver
+        id: driver
+        shell: powershell
+        run: |
+          if (Test-Path .\driver\out\ext4drv.sys) {
+            Add-Content -Path $env:GITHUB_ENV -Value 'HAS_DRIVER=1' -Encoding ASCII
+            Add-Content -Path $env:GITHUB_ENV `
+              -Value ('DRIVER_DIR=' + (Resolve-Path .\driver\out).Path) -Encoding ASCII
+            Write-Host 'Driver uji berhasil dibangun.'
+          }
+          else {
+            Add-Content -Path $env:GITHUB_ENV -Value 'HAS_DRIVER=0' -Encoding ASCII
+            Write-Warning 'Driver tidak terbangun; MSI akan berisi aplikasi saja.'
+          }
+
+      - name: Siapkan .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install WiX
+        shell: powershell
+        run: |
+          dotnet tool install --global wix --version 6.0.2
+          Add-Content -Path $env:GITHUB_PATH `
+            -Value (Join-Path $env:USERPROFILE '.dotnet\tools') -Encoding ASCII
+
+      - name: Build MSI
+        shell: powershell
+        run: |
+          $params = @{
+            Version = $env:VERSION
+            AppExe = (Resolve-Path .\app\bin\Ext4WinControl.exe).Path
+            CleanupExe = (Resolve-Path .\app\bin\Ext4WinCleanup.exe).Path
+            ReadmeFile = (Resolve-Path .\app\README.md).Path
+            Output = (Join-Path $PWD.Path "dist\ext4win-Control-$env:VERSION-x64.msi")
+          }
+          if ($env:HAS_DRIVER -eq '1') {
+            $params.DriverDir = $env:DRIVER_DIR
+          }
+          .\installer\build-msi.ps1 @params
+
+      - name: Siapkan paket
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item .\app\bin\Ext4WinControl.exe .\dist\Ext4WinControl.exe -Force
+
+          if ($env:HAS_DRIVER -eq '1') {
+            $driverFiles = @('ext4drv.sys', 'ext4drv.inf', 'ext4drv.cer') |
+              ForEach-Object { Join-Path $env:DRIVER_DIR $_ }
+            Compress-Archive -Path $driverFiles `
+              -DestinationPath ".\dist\ext4win-driver-$env:VERSION-x64.zip" -Force
+          }
+
+          $files = Get-ChildItem .\dist -File |
+            Where-Object { $_.Name -ne 'SHA256SUMS.txt' } |
+            Sort-Object Name
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            '{0}  {1}' -f $hash, $file.Name
+          }
+          $lines | Set-Content -Path .\dist\SHA256SUMS.txt -Encoding ASCII
+          Get-ChildItem .\dist | Format-Table Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ext4win-${{ env.VERSION }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag' || inputs.publish_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', env.VERSION) }}
+          name: ext4win v${{ env.VERSION }}
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

@@ -9,6 +9,7 @@
 # Output build driver (MSBuild/WDK)
 /driver/x64/
 /driver/build/
+/driver/out/
 *.obj
 *.sys
 *.pdb
@@ -22,8 +23,10 @@
 *.FileListAbsolute.txt
 *.recipe
 
-# Output aplikasi kontrol
+# Output aplikasi kontrol dan installer
 /app/bin/
+/dist/
+*.wixpdb
 
 # Artefak test / Python
 __pycache__/

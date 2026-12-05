@@ -18,10 +18,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $appDir = $PSScriptRoot
 $source = Join-Path $appDir 'Ext4WinControl.cs'
+$cleanupSource = Join-Path $appDir 'Ext4WinCleanup.cs'
 $manifest = Join-Path $appDir 'app.manifest'
 
 if (-not (Test-Path $source)) {
     throw "Sumber tidak ditemukan: $source"
+}
+if (-not (Test-Path $cleanupSource)) {
+    throw "Sumber cleanup tidak ditemukan: $cleanupSource"
 }
 if (-not (Test-Path $manifest)) {
     throw "Manifest tidak ditemukan: $manifest"
@@ -43,6 +47,7 @@ $outDir = Split-Path -Parent $Output
 if ($outDir) {
     New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 }
+$cleanupOutput = Join-Path $outDir 'Ext4WinCleanup.exe'
 
 Write-Host "Compiling $source ..."
 $cscArgs = @(
@@ -63,9 +68,28 @@ $cscArgs = @(
 
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) {
-    throw "Kompilasi gagal (exit $LASTEXITCODE)."
+    throw "Kompilasi aplikasi gagal (exit $LASTEXITCODE)."
+}
+
+Write-Host "Compiling $cleanupSource ..."
+$cleanupArgs = @(
+    '/nologo',
+    '/target:winexe',
+    '/platform:anycpu',
+    '/optimize+',
+    "/out:$cleanupOutput",
+    '/reference:System.dll',
+    '/reference:System.Core.dll',
+    '/reference:System.ServiceProcess.dll',
+    $cleanupSource
+)
+
+& $csc @cleanupArgs
+if ($LASTEXITCODE -ne 0) {
+    throw "Kompilasi cleanup gagal (exit $LASTEXITCODE)."
 }
 
 Write-Host ""
 Write-Host "OK: $Output" -ForegroundColor Green
+Write-Host "OK: $cleanupOutput" -ForegroundColor Green
 Write-Host "Jalankan sebagai Administrator (UAC akan muncul)."

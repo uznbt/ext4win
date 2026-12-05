@@ -32,7 +32,11 @@ cd "C:\Users\<user>\Documents\Proyek Bawaan"
 powershell -ExecutionPolicy Bypass -File app\build-app.ps1
 ```
 
-Output default: `app\bin\Ext4WinControl.exe`.
+Output default:
+
+- `app\bin\Ext4WinControl.exe` — aplikasi utama;
+- `app\bin\Ext4WinCleanup.exe` — helper uninstall yang dipakai MSI untuk
+  menghentikan service dan membersihkan data driver.
 
 Jalankan dengan double-click atau:
 
@@ -73,12 +77,43 @@ menghapus data driver, shortcut, dan folder aplikasi. Sertifikat uji di
 certificate store tidak dihapus. Uninstaller juga bisa dijalankan manual lewat
 `app\uninstall.cmd` atau `app\uninstall.ps1`.
 
+## Instalasi MSI
+
+Release GitHub juga menyediakan MSI per-machine:
+
+```powershell
+msiexec /i ext4win-Control-0.2.0-x64.msi
+```
+
+MSI memasang `Ext4WinControl.exe`, `Ext4WinCleanup.exe`, README, shortcut Start
+Menu/Desktop, dan — jika paketnya menyertakan driver — file
+`driver\ext4drv.sys`, `ext4drv.inf`, dan `ext4drv.cer` di bawah
+`%ProgramFiles%\ext4win`. MSI tidak mengaktifkan test signing dan tidak membuat
+service; buka aplikasi lalu klik **Setup Otomatis**. Driver dipasang sebagai
+service filesystem, bukan lewat INF/PnP.
+
+Uninstall lewat **Settings > Apps** menjalankan `Ext4WinCleanup.exe` sebelum
+file dihapus. Helper itu:
+
+- menolak uninstall jika masih ada drive ext4 ter-mount;
+- mencabut `AllowWrite`/`WriteVolumeUuid`;
+- menghentikan dan menghapus service `ext4drv`;
+- menghapus `%ProgramData%\ext4win`, shortcut, dan entri installer script lama;
+- **tidak** menghapus sertifikat uji dari certificate store.
+
+Jika uninstall MSI gagal, cek `%ProgramData%\ext4win-cleanup.log`, unmount semua
+volume ext4, lalu ulangi dari Settings > Apps.
+
+Jangan mencampur MSI dengan `install.ps1`/`uninstall.ps1` pada mesin yang sama;
+keduanya memakai folder dan entri Settings yang sama.
+
 ## Alur pemakaian
 
-1. Build driver lebih dulu (lihat `driver/README.md`) sehingga
-   `driver\x64\Release\ext4drv\ext4drv.sys` ada. Pakai output MSBuild/WDK yang
-   sudah ditandatangani, bukan `driver\build-driver.cmd` yang menghasilkan
-   `.sys` unsigned.
+1. Siapkan driver bertanda tangan. Jika memakai MSI yang menyertakan driver,
+   aplikasi otomatis memakai `%ProgramFiles%\ext4win\driver\ext4drv.sys`. Jika
+   build lokal, pakai output MSBuild/WDK yang sudah ditandatangani
+   (`driver\x64\Release\ext4drv\ext4drv.sys`), bukan `driver\build-driver.cmd`
+   yang menghasilkan `.sys` unsigned.
 2. Buka aplikasi → tab **Status**, pilih file `.sys`, lalu klik
    **Setup Otomatis**. Setup otomatis akan:
    - menawarkan aktivasi test signing (perlu reboot) bila belum aktif;
@@ -105,7 +140,8 @@ certificate store tidak dihapus. Uninstaller juga bisa dijalankan manual lewat
 
 ### Uninstall manual
 
-Jika aplikasi tidak bisa dipakai, jalankan sebagai Administrator:
+Jika aplikasi dipasang lewat `install.ps1` dan tidak bisa di-uninstall dari
+Settings, jalankan sebagai Administrator:
 
 ```powershell
 sc.exe stop ext4drv
@@ -114,6 +150,13 @@ Remove-Item -Recurse -Force "$env:ProgramData\ext4win" -ErrorAction SilentlyCont
 Remove-Item -Recurse -Force "$env:ProgramFiles\ext4win" -ErrorAction SilentlyContinue
 Remove-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ext4win' `
   -Recurse -Force -ErrorAction SilentlyContinue
+```
+
+Jika dipasang lewat MSI, jangan pakai perintah di atas; gunakan
+**Settings > Apps** atau:
+
+```powershell
+msiexec /x ext4win-Control-0.2.0-x64.msi
 ```
 
 Sertifikat uji tidak dihapus oleh perintah di atas. Hapus manual dari

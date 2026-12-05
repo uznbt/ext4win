@@ -668,6 +668,7 @@ penandatanganan uji, harness user-mode, dan fixture VHD scratch.
 | Script runtime | `tests\validate_driver.ps1` (RO → RW → detach → verifikasi), termasuk hardlink |
 | Aplikasi kontrol | `app\Ext4WinControl.cs` + `app\build-app.ps1`; setup otomatis, install/start/stop/uninstall, mount, policy tulis. Sumber selesai, belum dikompilasi/diuji di Windows |
 | Installer/uninstaller | `app\install.ps1`, `app\uninstall.ps1`, `app\install.cmd`, `app\uninstall.cmd`; daftar di Settings > Apps, uninstall service + data + shortcut. Sumber selesai, belum diuji di Windows |
+| MSI + CI | `installer\Product.wxs`, `installer\build-msi.ps1`, `app\Ext4WinCleanup.cs`, `.github\workflows\release.yml`; EXE/MSI/driver zip dibangun GitHub Actions. Sumber selesai, workflow belum dijalankan dan MSI belum diuji di Windows |
 
 Driver yang dibangun sudah memakai kebijakan tulis berlapis:
 

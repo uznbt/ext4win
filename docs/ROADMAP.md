@@ -220,8 +220,12 @@ sampai `tests/validate_driver.ps1` lulus.
   `AllowWrite`/`WriteVolumeUuid` dengan proteksi UUID partisi live dan UUID
   nol. Uninstall mencabut policy, menghapus service, dan menghapus file driver.
   `app/install.ps1` mendaftarkan aplikasi di Settings > Apps dan menyediakan
-  `app/uninstall.ps1` untuk uninstall penuh. Sumber + script selesai; belum
-  dikompilasi/diuji di Windows dari lingkungan ini.
+  `app/uninstall.ps1` untuk uninstall penuh. `installer/Product.wxs` +
+  `installer/build-msi.ps1` membuat MSI per-machine; helper
+  `app/Ext4WinCleanup.cs` menangani uninstall MSI dengan guard volume ext4.
+  `.github/workflows/release.yml` membangun EXE, MSI, dan driver uji di runner
+  Windows. Sumber + script selesai; build CI/MSI belum diuji runtime dari
+  lingkungan ini.
 - File > 4 GiB: fixture sparse 5 GiB (`ext4ref/mkfs.py` dengan `sparse=True`
   memakai `FSCTL_SET_SPARSE` di Windows), harness `pread`, dan test truncate
   hole + pwrite di atas 4 GiB. Verifier membaca image besar tanpa memuat
