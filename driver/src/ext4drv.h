@@ -4,6 +4,7 @@
 #include <ntifs.h>
 #include <ntddk.h>
 #include <ntstrsafe.h>
+#include <wdmsec.h>
 
 #include "../../ext4core/include/ext4_types.h"
 #include "../../ext4core/include/ext4_core.h"
@@ -66,6 +67,7 @@ typedef struct _EXT4_CCB {
 DRIVER_INITIALIZE   DriverEntry;
 DRIVER_UNLOAD       Ext4Unload;
 DRIVER_DISPATCH     Ext4Dispatch;
+DRIVER_DISPATCH     Ext4DeviceControl;
 DRIVER_DISPATCH     Ext4FileSystemControl;
 DRIVER_DISPATCH     Ext4Create;
 DRIVER_DISPATCH     Ext4Close;

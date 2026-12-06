@@ -20,6 +20,7 @@ $ErrorActionPreference = 'Stop'
 $appDir = $PSScriptRoot
 $source = Join-Path $appDir 'Ext4WinControl.cs'
 $cleanupSource = Join-Path $appDir 'Ext4WinCleanup.cs'
+$driverControlSource = Join-Path $appDir 'Ext4DriverControl.cs'
 $manifest = Join-Path $appDir 'app.manifest'
 
 if (-not (Test-Path $source)) {
@@ -27,6 +28,9 @@ if (-not (Test-Path $source)) {
 }
 if (-not (Test-Path $cleanupSource)) {
     throw "Sumber cleanup tidak ditemukan: $cleanupSource"
+}
+if (-not (Test-Path $driverControlSource)) {
+    throw "Sumber kontrol driver tidak ditemukan: $driverControlSource"
 }
 if (-not (Test-Path $manifest)) {
     throw "Manifest tidak ditemukan: $manifest"
@@ -86,6 +90,7 @@ $cscArgs = @(
 )
 $cscArgs += $resourceArgs
 $cscArgs += $source
+$cscArgs += $driverControlSource
 
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) {
@@ -102,7 +107,8 @@ $cleanupArgs = @(
     '/reference:System.dll',
     '/reference:System.Core.dll',
     '/reference:System.ServiceProcess.dll',
-    $cleanupSource
+    $cleanupSource,
+    $driverControlSource
 )
 
 & $csc @cleanupArgs

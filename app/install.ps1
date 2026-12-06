@@ -30,7 +30,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $appDir = $PSScriptRoot
 $repoRoot = Split-Path -Parent $appDir
-$version = '0.2.5'
+$version = '0.2.6'
 $serviceName = 'ext4drv'
 $installDir = Join-Path $env:ProgramFiles 'ext4win'
 $exeSource = Join-Path $appDir 'bin\Ext4WinControl.exe'
@@ -50,6 +50,68 @@ function Test-Administrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# Windows tidak memanggil DriverUnload selama driver filesystem masih punya
+# device object; sc stop akan macet di STOP_PENDING. Minta driver melepas
+# control device-nya lebih dulu (driver 0.2.6+). Pada driver lama IOCTL ini
+# gagal dan perilakunya sama seperti sebelumnya.
+function Invoke-PrepareDriverUnload {
+    try {
+        if (-not ('Ext4Win.DriverControl' -as [type])) {
+            Add-Type -ReferencedAssemblies 'System.dll' -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace Ext4Win {
+    internal static class DriverControl {
+        private const uint PrepareUnloadIoctl = 0x00086000;
+        private const uint GenericWrite = 0x40000000;
+        private const uint FileShareRead = 0x00000001;
+        private const uint FileShareWrite = 0x00000002;
+        private const uint OpenExisting = 3;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeFileHandle CreateFile(string fileName,
+            uint desiredAccess, uint shareMode, IntPtr securityAttributes,
+            uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool DeviceIoControl(SafeFileHandle device,
+            uint ioControlCode, IntPtr inBuffer, uint inBufferSize,
+            IntPtr outBuffer, uint outBufferSize, out uint bytesReturned,
+            IntPtr overlapped);
+
+        public static string TryPrepareUnload() {
+            using (SafeFileHandle handle = CreateFile(@"\\.\ext4drv",
+                GenericWrite, FileShareRead | FileShareWrite, IntPtr.Zero,
+                OpenExisting, 0, IntPtr.Zero)) {
+                if (handle.IsInvalid) {
+                    return new Win32Exception(Marshal.GetLastWin32Error()).Message;
+                }
+
+                uint returned;
+                if (!DeviceIoControl(handle, PrepareUnloadIoctl, IntPtr.Zero, 0,
+                        IntPtr.Zero, 0, out returned, IntPtr.Zero)) {
+                    return new Win32Exception(Marshal.GetLastWin32Error()).Message;
+                }
+            }
+            return null;
+        }
+    }
+}
+'@
+        }
+        $errorText = [Ext4Win.DriverControl]::TryPrepareUnload()
+        if ($errorText) {
+            Write-Verbose ('Prepare unload driver gagal: ' + $errorText)
+        }
+    }
+    catch {
+        Write-Verbose ('Prepare unload driver gagal: ' + $_.Exception.Message)
+    }
 }
 
 function Test-TestSigningEnabled {
@@ -275,9 +337,11 @@ if ($InstallDriver) {
     $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if ($existing) {
         Write-Host 'Menghentikan service ext4drv lama...'
+        Invoke-PrepareDriverUnload
         & sc.exe stop $serviceName | Out-Null
         if (-not (Wait-ServiceState -Status 'Stopped' -TimeoutSeconds 20)) {
-            throw 'Service ext4drv tidak berhenti. Unmount semua volume ext4 lalu coba lagi.'
+            throw 'Service ext4drv tidak berhenti. Unmount semua volume ext4 lalu coba lagi. ' +
+                  'Jika driver versi lama masih berjalan, restart Windows lebih dulu.'
         }
         & sc.exe delete $serviceName | Out-Null
         if (-not (Wait-ServiceState -Status 'Missing' -TimeoutSeconds 20)) {

@@ -43,9 +43,21 @@
 
 static UNICODE_STRING   Ext4RegistryPath;
 static PDEVICE_OBJECT   Ext4ControlDevice = NULL;
+static BOOLEAN          Ext4UnloadPrepared = FALSE;
 
 #define EXT4_UUID_POOL_TAG '4txP'
 #define EXT4_UUID_MAX_CHARS 64
+
+#define EXT4_CONTROL_DEVICE_NAME L"\\Device\\ext4drv"
+#define EXT4_CONTROL_DOS_NAME    L"\\DosDevices\\ext4drv"
+
+/* Setup/uninstall mengirim IOCTL ini sebelum "sc stop". Driver filesystem
+ * yang masih memiliki device object tidak akan pernah dipanggil
+ * DriverUnload oleh I/O manager: sc stop hanya menandai device dengan
+ * DOE_UNLOAD_PENDING lalu menunggu selamanya. Unregister + hapus control
+ * device lebih dulu membuat sc stop bisa benar-benar meng-unload driver. */
+#define EXT4_IOCTL_PREPARE_UNLOAD \
+    CTL_CODE(FILE_DEVICE_DISK_FILE_SYSTEM, 0x800, METHOD_BUFFERED, FILE_WRITE_ACCESS)
 
 typedef struct _EXT4_WRITE_POLICY {
     BOOLEAN Allow;
@@ -1431,6 +1443,10 @@ NTSTATUS Ext4Create(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     int Error;
 
     if (!FileObject) return Ext4CompleteIrp(Irp, STATUS_INVALID_PARAMETER, 0);
+    if (DeviceObject == Ext4ControlDevice) {
+        /* Handle untuk IOCTL prepare-unload; bukan volume ext4. */
+        return Ext4CompleteIrp(Irp, STATUS_SUCCESS, 0);
+    }
     if (!Vcb || Vcb->Magic != EXT4_VCB_MAGIC) {
         return Ext4CompleteIrp(Irp, STATUS_INVALID_DEVICE_REQUEST, 0);
     }
@@ -3367,24 +3383,70 @@ NTSTATUS Ext4Dispatch(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
 
 /* --------------------------------------------------------------- driver */
 
-VOID Ext4Unload(_In_ PDRIVER_OBJECT DriverObject) {
-    PDEVICE_OBJECT Device = DriverObject->DeviceObject;
+/* Unregister filesystem lalu hapus control device. Setelah ini driver tidak
+ * punya device object lagi, sehingga sc stop bisa memanggil Ext4Unload.
+ * IoDeleteDevice menunda pembebasan object sampai handle/IRP terakhir
+ * dilepas, jadi aman dipanggil dari dispatch IOCTL yang sedang berjalan. */
+static VOID Ext4DeleteControlDevice(VOID) {
     PDEVICE_OBJECT Control = Ext4ControlDevice;
+    UNICODE_STRING DosName;
 
-    if (Control) {
-        IoUnregisterFileSystem(Control);
-        Ext4ControlDevice = NULL;
+    if (!Control || Ext4UnloadPrepared) return;
+
+    Ext4UnloadPrepared = TRUE;
+    Ext4ControlDevice = NULL;
+
+    RtlInitUnicodeString(&DosName, EXT4_CONTROL_DOS_NAME);
+    IoDeleteSymbolicLink(&DosName);
+    IoUnregisterFileSystem(Control);
+    IoDeleteDevice(Control);
+}
+
+NTSTATUS Ext4DeviceControl(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+    PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
+    PDEVICE_OBJECT Device;
+
+    if (DeviceObject != Ext4ControlDevice ||
+        Stack->Parameters.DeviceIoControl.IoControlCode !=
+            EXT4_IOCTL_PREPARE_UNLOAD) {
+        return Ext4CompleteIrp(Irp, STATUS_INVALID_DEVICE_REQUEST, 0);
     }
 
+    /* Jangan lepas driver selama masih ada volume ext4 yang ter-mount.
+     * Setup dan aplikasi sudah memeriksa ini, driver mengulanginya agar
+     * IOCTL tidak bisa memutus volume yang sedang dipakai. */
+    for (Device = DeviceObject->DriverObject->DeviceObject;
+         Device;
+         Device = Device->NextDevice) {
+        if (Device != DeviceObject) {
+            return Ext4CompleteIrp(Irp, STATUS_DEVICE_BUSY, 0);
+        }
+    }
+
+    DbgPrint("ext4drv: prepare unload\n");
+    Ext4DeleteControlDevice();
+    return Ext4CompleteIrp(Irp, STATUS_SUCCESS, 0);
+}
+
+VOID Ext4Unload(_In_ PDRIVER_OBJECT DriverObject) {
+    PDEVICE_OBJECT Device;
+
+    if (Ext4ControlDevice) {
+        Ext4DeleteControlDevice();
+    }
+
+    Device = DriverObject->DeviceObject;
     while (Device) {
         PDEVICE_OBJECT Next = Device->NextDevice;
-        if (Device != Control && Device->DeviceExtension) {
+        /* Control device tidak punya extension dan mungkin masih tertunda
+         * penghapusannya; jangan IoDeleteDevice dua kali. */
+        if (Device->DeviceExtension) {
             PEXT4_VCB Vcb = (PEXT4_VCB)Device->DeviceExtension;
             if (Vcb->Magic == EXT4_VCB_MAGIC) {
                 Ext4UnmountVcb(Vcb);
             }
+            IoDeleteDevice(Device);
         }
-        IoDeleteDevice(Device);
         Device = Next;
     }
     if (Ext4RegistryPath.Buffer) {
@@ -3518,6 +3580,9 @@ static BOOLEAN Ext4UuidAllowed(const uint8_t *Uuid,
 NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING RegistryPath) {
     PDEVICE_OBJECT ControlDevice = NULL;
     EXT4_WRITE_POLICY Policy;
+    UNICODE_STRING DeviceName;
+    UNICODE_STRING DosName;
+    UNICODE_STRING Sddl;
     NTSTATUS Status;
     ULONG Index;
 
@@ -3556,15 +3621,23 @@ NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING Regi
     DriverObject->MajorFunction[IRP_MJ_DIRECTORY_CONTROL]    = Ext4DirectoryControl;
     DriverObject->MajorFunction[IRP_MJ_FLUSH_BUFFERS]        = Ext4FlushBuffers;
     DriverObject->MajorFunction[IRP_MJ_SHUTDOWN]             = Ext4Shutdown;
+    DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL]       = Ext4DeviceControl;
     DriverObject->DriverUnload = Ext4Unload;
 
-    Status = IoCreateDevice(
+    /* Control device diberi nama dan symlink \\.\ext4drv supaya setup,
+     * uninstaller, dan aplikasi bisa mengirim IOCTL prepare-unload.
+     * SDDL membatasi akses ke SYSTEM dan Administrators. */
+    RtlInitUnicodeString(&DeviceName, EXT4_CONTROL_DEVICE_NAME);
+    RtlInitUnicodeString(&Sddl, L"D:P(A;;GA;;;SY)(A;;GA;;;BA)");
+    Status = IoCreateDeviceSecure(
         DriverObject,
         0,
-        NULL,
+        &DeviceName,
         FILE_DEVICE_DISK_FILE_SYSTEM,
         FILE_DEVICE_SECURE_OPEN,
         FALSE,
+        &Sddl,
+        NULL,
         &ControlDevice);
     if (!NT_SUCCESS(Status)) {
         if (Ext4RegistryPath.Buffer) {
@@ -3575,6 +3648,19 @@ NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING Regi
     }
 
     ControlDevice->Flags &= ~DO_DEVICE_INITIALIZING;
+
+    RtlInitUnicodeString(&DosName, EXT4_CONTROL_DOS_NAME);
+    IoDeleteSymbolicLink(&DosName);
+    Status = IoCreateSymbolicLink(&DosName, &DeviceName);
+    if (!NT_SUCCESS(Status)) {
+        IoDeleteDevice(ControlDevice);
+        if (Ext4RegistryPath.Buffer) {
+            ExFreePoolWithTag(Ext4RegistryPath.Buffer, EXT4_UUID_POOL_TAG);
+            RtlZeroMemory(&Ext4RegistryPath, sizeof(Ext4RegistryPath));
+        }
+        return Status;
+    }
+
     IoRegisterFileSystem(ControlDevice);
     Ext4ControlDevice = ControlDevice;
 

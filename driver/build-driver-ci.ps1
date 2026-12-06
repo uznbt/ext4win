@@ -102,7 +102,7 @@ $lines = @(
     'if errorlevel 1 exit /b 1',
     ('cl %CFLAGS% %INCS% /Fo"{0}" "{1}\ext4core\src\ext4_crc32c.c"' -f $crcObj, $repoRoot),
     'if errorlevel 1 exit /b 1',
-    ('link /nologo /DRIVER /SUBSYSTEM:NATIVE /MACHINE:X64 /ENTRY:DriverEntry /NODEFAULTLIB /OUT:"{0}" "{1}" "{2}" "{3}" "{4}" ntoskrnl.lib BufferOverflowK.lib hal.lib' -f $sysPath, $driverObj, $coreObj, $writeObj, $crcObj),
+    ('link /nologo /DRIVER /SUBSYSTEM:NATIVE /MACHINE:X64 /ENTRY:DriverEntry /NODEFAULTLIB /OUT:"{0}" "{1}" "{2}" "{3}" "{4}" ntoskrnl.lib BufferOverflowK.lib hal.lib wdmsec.lib' -f $sysPath, $driverObj, $coreObj, $writeObj, $crcObj),
     'if errorlevel 1 exit /b 1',
     'exit /b 0'
 )

@@ -51,7 +51,7 @@ cl %CFLAGS% %INCS% /Fo"%OUT%\ext4_crc32c.obj" "%ROOT%..\ext4core\src\ext4_crc32c
 if errorlevel 1 goto :fail
 
 echo [LINK] Linking ext4drv.sys ...
-link /nologo /DRIVER /SUBSYSTEM:NATIVE /MACHINE:X64 /ENTRY:DriverEntry /NODEFAULTLIB /OUT:"%OUT%\ext4drv.sys" "%OUT%\driver.obj" "%OUT%\ext4_core.obj" "%OUT%\ext4_write.obj" "%OUT%\ext4_crc32c.obj" ntoskrnl.lib BufferOverflowK.lib hal.lib
+link /nologo /DRIVER /SUBSYSTEM:NATIVE /MACHINE:X64 /ENTRY:DriverEntry /NODEFAULTLIB /OUT:"%OUT%\ext4drv.sys" "%OUT%\driver.obj" "%OUT%\ext4_core.obj" "%OUT%\ext4_write.obj" "%OUT%\ext4_crc32c.obj" ntoskrnl.lib BufferOverflowK.lib hal.lib wdmsec.lib
 if errorlevel 1 goto :fail
 
 echo.

@@ -690,6 +690,9 @@ namespace Ext4Win.Control
                 if (ServiceExists() && GetServiceState() != "Stopped")
                 {
                     Log("Menghentikan service ext4drv...");
+                    string prepareError;
+                    if (!Ext4DriverControl.TryPrepareUnload(out prepareError))
+                        Log("Prepare unload driver gagal: " + prepareError);
                     RunProcess("sc.exe", "stop ext4drv", 20000);
                     if (!WaitForServiceState("Stopped", 20))
                     {
@@ -860,6 +863,9 @@ namespace Ext4Win.Control
 
                 if (GetServiceState() != "Stopped")
                 {
+                    string prepareError;
+                    if (!Ext4DriverControl.TryPrepareUnload(out prepareError))
+                        Log("Prepare unload driver gagal: " + prepareError);
                     ProcessResult stop = RunProcess("sc.exe", "stop ext4drv", 20000);
                     Log("sc stop: " + stop.Output);
                     if (!WaitForServiceState("Stopped", 20))
@@ -1082,6 +1088,9 @@ namespace Ext4Win.Control
             UseWaitCursor = true;
             try
             {
+                string prepareError;
+                if (!Ext4DriverControl.TryPrepareUnload(out prepareError))
+                    Log("Prepare unload driver gagal: " + prepareError);
                 ProcessResult result = RunProcess("sc.exe", "stop ext4drv", 20000);
                 Log("sc stop: " + result.Output);
                 if (!WaitForServiceState("Stopped", 20))

@@ -179,6 +179,14 @@ internal static class Program
     {
         if (!DriverServiceExists()) return true;
 
+        // Lepas control device driver lebih dulu agar sc stop bisa memanggil
+        // DriverUnload. Tanpa ini driver filesystem tetap STOP_PENDING.
+        string prepareError;
+        if (!Ext4DriverControl.TryPrepareUnload(out prepareError))
+        {
+            Log("Prepare unload driver gagal (lanjut sc stop): " + prepareError);
+        }
+
         int stop = RunProcess("sc.exe", "stop " + ServiceName, 30000);
         if (!WaitForDriverState(1, 30))
         {

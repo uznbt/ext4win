@@ -132,6 +132,14 @@ namespace Ext4Win.Setup
         {
             if (!DriverServiceExists()) return true;
 
+            // Windows tidak memanggil DriverUnload selama driver filesystem
+            // masih punya device object. Minta driver melepas control
+            // device-nya dulu; setelah itu sc stop bisa mencapai unload.
+            // Pada driver lama IOCTL ini gagal dan sc stop akan macet di
+            // STOP_PENDING, sehingga pengguna diminta restart di bawah.
+            string prepareError;
+            Ext4DriverControl.TryPrepareUnload(out prepareError);
+
             RunProcess("sc.exe", "stop ext4drv");
             if (!WaitForDriverStopped(30))
             {

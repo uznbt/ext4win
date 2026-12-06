@@ -22,10 +22,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $installerDir = $PSScriptRoot
 $source = Join-Path $installerDir 'Setup.cs'
+$driverControlSource = Join-Path (Split-Path -Parent $installerDir) 'app\Ext4DriverControl.cs'
 $manifest = Join-Path $installerDir 'setup.manifest'
 
 if (-not (Test-Path $source)) {
     throw "Sumber setup tidak ditemukan: $source"
+}
+if (-not (Test-Path $driverControlSource)) {
+    throw "Sumber kontrol driver tidak ditemukan: $driverControlSource"
 }
 if (-not (Test-Path $manifest)) {
     throw "Manifest setup tidak ditemukan: $manifest"
@@ -62,7 +66,8 @@ $cscArgs = @(
     '/reference:System.dll',
     '/reference:System.ServiceProcess.dll',
     '/reference:System.Windows.Forms.dll',
-    $source
+    $source,
+    $driverControlSource
 )
 
 & $csc @cscArgs
