@@ -15,7 +15,7 @@
 #endif
 
 #ifndef EXT4WIN_VERSION
-#define EXT4WIN_VERSION "0.2.3"
+#define EXT4WIN_VERSION "0.2.4"
 #endif
 
 const char *g_cli_name = "ext4win";
