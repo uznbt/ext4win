@@ -97,6 +97,7 @@ namespace Ext4Win.Control
         private TextBox _log;
 
         private List<VolumeInfo> _volumes = new List<VolumeInfo>();
+        private string _autoUuid = "";
         private bool _loadingPolicy;
         private bool _updatingVolumes;
         private bool _busy;
@@ -347,10 +348,12 @@ namespace Ext4Win.Control
             group.Controls.Add(_policyCurrent);
 
             Label notes = MakeLabel(
-                "Catatan: UUID menerima format 32 hex, bertanda hubung, atau {braces}. " +
-                "Nilai disimpan di HKLM\\SYSTEM\\CurrentControlSet\\Services\\ext4drv. " +
-                "Driver juga membaca subkey Parameters; aplikasi menghapus nilai di sana " +
-                "agar tidak ada policy lama yang menimpa.",
+                "Catatan: UUID terisi otomatis saat volume ext4 dipilih di tab Mount; " +
+                "tombol di atas bisa mengisi ulang. UUID menerima format 32 hex, " +
+                "bertanda hubung, atau {braces}. Nilai disimpan di " +
+                "HKLM\\SYSTEM\\CurrentControlSet\\Services\\ext4drv. Driver juga membaca " +
+                "subkey Parameters; aplikasi menghapus nilai di sana agar tidak ada " +
+                "policy lama yang menimpa.",
                 20, 240, 930);
             notes.Height = 60;
             group.Controls.Add(notes);
@@ -1320,6 +1323,7 @@ namespace Ext4Win.Control
             {
                 _allowWrite.Checked = policy.Allow;
                 _uuidBox.Text = policy.Uuid;
+                _autoUuid = "";
             }
             finally
             {
@@ -1404,7 +1408,31 @@ namespace Ext4Win.Control
             }
 
             _uuidBox.Text = FormatUuidHyphen(normalized);
+            _autoUuid = "";
             SetStatus("UUID volume terpilih dimasukkan. Periksa kembali sebelum menerapkan.");
+        }
+
+        // Isi otomatis hanya bila field masih kosong atau masih berisi UUID
+        // hasil pilihan sebelumnya. UUID policy/manual tidak ditimpa.
+        private void AutoFillUuidFromSelection()
+        {
+            if (_loadingPolicy) return;
+            VolumeInfo volume = SelectedVolume();
+            if (volume == null || !volume.IsExt4 || volume.Uuid.Length == 0) return;
+
+            string normalized = NormalizeUuid(volume.Uuid);
+            if (normalized == null || normalized == LiveUuid || normalized == ZeroUuid)
+                return;
+
+            string raw = _uuidBox.Text.Trim();
+            string current = NormalizeUuid(raw);
+            if (raw.Length > 0 && current == null) return;
+            if (current != null && current != _autoUuid) return;
+            if (current == normalized) return;
+
+            _uuidBox.Text = FormatUuidHyphen(normalized);
+            _autoUuid = normalized;
+            SetStatus("UUID volume terpilih dimasukkan otomatis. Periksa sebelum menerapkan.");
         }
 
         private void ApplyPolicy(object sender, EventArgs e)
@@ -1820,6 +1848,7 @@ namespace Ext4Win.Control
                 _updatingVolumes = false;
             }
             UpdateMountInfo();
+            AutoFillUuidFromSelection();
         }
 
         private void UpdateLetterCombo()
@@ -1855,6 +1884,7 @@ namespace Ext4Win.Control
         {
             if (_updatingVolumes) return;
             UpdateMountInfo();
+            AutoFillUuidFromSelection();
         }
 
         private void UpdateMountInfo()
