@@ -67,7 +67,8 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Ext4Win {
     internal static class DriverControl {
-        private const uint PrepareUnloadIoctl = 0x00086000;
+        private const uint PrepareUnloadIoctl = 0x0008A000;
+        private const uint GenericRead = 0x80000000;
         private const uint GenericWrite = 0x40000000;
         private const uint FileShareRead = 0x00000001;
         private const uint FileShareWrite = 0x00000002;
@@ -86,8 +87,8 @@ namespace Ext4Win {
 
         public static string TryPrepareUnload() {
             using (SafeFileHandle handle = CreateFile(@"\\.\ext4drv",
-                GenericWrite, FileShareRead | FileShareWrite, IntPtr.Zero,
-                OpenExisting, 0, IntPtr.Zero)) {
+                GenericRead | GenericWrite, FileShareRead | FileShareWrite,
+                IntPtr.Zero, OpenExisting, 0, IntPtr.Zero)) {
                 if (handle.IsInvalid) {
                     return new Win32Exception(Marshal.GetLastWin32Error()).Message;
                 }

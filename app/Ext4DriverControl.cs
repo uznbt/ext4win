@@ -10,9 +10,10 @@ using Microsoft.Win32.SafeHandles;
 internal static class Ext4DriverControl
 {
     // CTL_CODE(FILE_DEVICE_DISK_FILE_SYSTEM=0x8, 0x800, METHOD_BUFFERED=0,
-    //          FILE_WRITE_ACCESS=1)
-    private const uint PrepareUnloadIoctl = 0x00086000;
+    //          FILE_WRITE_ACCESS=2)
+    private const uint PrepareUnloadIoctl = 0x0008A000;
 
+    private const uint GenericRead = 0x80000000;
     private const uint GenericWrite = 0x40000000;
     private const uint FileShareRead = 0x00000001;
     private const uint FileShareWrite = 0x00000002;
@@ -43,7 +44,8 @@ internal static class Ext4DriverControl
     {
         error = "";
         using (SafeFileHandle handle = CreateFile(
-            @"\\.\ext4drv", GenericWrite, FileShareRead | FileShareWrite,
+            @"\\.\ext4drv", GenericRead | GenericWrite,
+            FileShareRead | FileShareWrite,
             IntPtr.Zero, OpenExisting, 0, IntPtr.Zero))
         {
             if (handle.IsInvalid)

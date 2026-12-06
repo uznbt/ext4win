@@ -76,6 +76,12 @@ static ERESOURCE        Ext4MountResource;
 #define EXT4_IOCTL_PREPARE_UNLOAD \
     CTL_CODE(FILE_DEVICE_DISK_FILE_SYSTEM, 0x800, METHOD_BUFFERED, FILE_WRITE_ACCESS)
 
+/* Kode lama yang terlanjur dikirim app 0.2.5 (FILE_READ_ACCESS). Tetap
+ * diterima supaya update dari versi lama tidak gagal; app 0.2.6 memakai
+ * kode di atas. */
+#define EXT4_IOCTL_PREPARE_UNLOAD_READ \
+    CTL_CODE(FILE_DEVICE_DISK_FILE_SYSTEM, 0x800, METHOD_BUFFERED, FILE_READ_ACCESS)
+
 typedef struct _EXT4_WRITE_POLICY {
     BOOLEAN Allow;
     WCHAR   Uuid[EXT4_UUID_MAX_CHARS + 1];
@@ -3607,11 +3613,20 @@ static VOID Ext4StopUnloadWatch(VOID) {
 
 NTSTATUS Ext4DeviceControl(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
+    ULONG ControlCode = Stack->Parameters.DeviceIoControl.IoControlCode;
     PDEVICE_OBJECT Device;
 
-    if (DeviceObject != Ext4ControlDevice ||
-        Stack->Parameters.DeviceIoControl.IoControlCode !=
-            EXT4_IOCTL_PREPARE_UNLOAD) {
+    /* Jejak kode terakhir: membedakan IOCTL yang tidak sampai ke driver,
+     * kode yang salah, dan handler yang berjalan. */
+    Ext4UnloadMark(L"UnloadIoctlCode", ControlCode);
+
+    if (DeviceObject != Ext4ControlDevice) {
+        Ext4UnloadMark(L"UnloadStep", 20);
+        return Ext4CompleteIrp(Irp, STATUS_INVALID_DEVICE_REQUEST, 0);
+    }
+    if (ControlCode != EXT4_IOCTL_PREPARE_UNLOAD &&
+        ControlCode != EXT4_IOCTL_PREPARE_UNLOAD_READ) {
+        Ext4UnloadMark(L"UnloadStep", 21);
         return Ext4CompleteIrp(Irp, STATUS_INVALID_DEVICE_REQUEST, 0);
     }
 
