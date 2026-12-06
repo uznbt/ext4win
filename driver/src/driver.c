@@ -43,9 +43,11 @@
 
 static UNICODE_STRING   Ext4RegistryPath;
 static PDEVICE_OBJECT   Ext4ControlDevice = NULL;
+static PDEVICE_OBJECT   Ext4ControlDeviceRef = NULL;
 static volatile LONG    Ext4UnloadPrepared = 0;
 static volatile LONG    Ext4UnloadStop = 0;
 static volatile LONG    Ext4FileSystemRegistered = 0;
+static volatile LONG    Ext4UnloadFlagUsable = 0;
 
 /* Self-handle ke control device dan thread pemantau unload. Windows tidak
  * pernah memanggil DriverUnload selama driver filesystem masih memiliki
@@ -3432,6 +3434,17 @@ typedef struct _EXT4_DEVOBJ_EXTENSION {
 #define EXT4_DOE_UNLOAD_PENDING 0x00000001
 #define EXT4_UNLOAD_POLL_MS     10
 
+/* Jejak unload di service key. Dipakai saat sc stop macet: reg query
+ * HKLM\SYSTEM\CurrentControlSet\Services\<service> /v UnloadStep
+ * menunjukkan langkah terakhir yang sempat dijalankan. */
+static VOID Ext4UnloadMark(_In_ PCWSTR Name, _In_ ULONG Value) {
+    if (Ext4RegistryPath.Buffer) {
+        (VOID)RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE,
+                                    Ext4RegistryPath.Buffer, Name,
+                                    REG_DWORD, &Value, sizeof(Value));
+    }
+}
+
 static PEXT4_DEVOBJ_EXTENSION Ext4DevObjExtension(
     _In_ PDEVICE_OBJECT DeviceObject
 ) {
@@ -3469,10 +3482,24 @@ static BOOLEAN Ext4UnloadPendingByOpen(VOID) {
 }
 
 static BOOLEAN Ext4IsUnloadPending(_In_ PDEVICE_OBJECT DeviceObject) {
-    PEXT4_DEVOBJ_EXTENSION Extension = Ext4DevObjExtension(DeviceObject);
+    PEXT4_DEVOBJ_EXTENSION Extension;
 
-    if (Extension == NULL) return Ext4UnloadPendingByOpen();
-    return (Extension->ExtensionFlags & EXT4_DOE_UNLOAD_PENDING) != 0;
+    if (Ext4UnloadFlagUsable) {
+        Extension = Ext4DevObjExtension(DeviceObject);
+        if (Extension != NULL) {
+            if ((Extension->ExtensionFlags & EXT4_DOE_UNLOAD_PENDING) != 0) {
+                Ext4UnloadMark(L"UnloadDetect", 1);
+                return TRUE;
+            }
+            return FALSE;
+        }
+    }
+
+    if (Ext4UnloadPendingByOpen()) {
+        Ext4UnloadMark(L"UnloadDetect", 2);
+        return TRUE;
+    }
+    return FALSE;
 }
 
 static VOID Ext4FreeRegistryPath(VOID) {
@@ -3535,11 +3562,13 @@ static VOID Ext4UnloadWatchThread(_In_ PVOID Context) {
     UNREFERENCED_PARAMETER(Context);
 
     KeWaitForSingleObject(&Ext4UnloadRequest, Executive, KernelMode, FALSE, NULL);
+    Ext4UnloadMark(L"UnloadStep", 3);
 
     for (;;) {
         PDEVICE_OBJECT Control;
 
         if (InterlockedCompareExchange(&Ext4UnloadStop, 0, 0) != 0) {
+            Ext4UnloadMark(L"UnloadStep", 7);
             PsTerminateSystemThread(STATUS_SUCCESS);
         }
 
@@ -3551,9 +3580,12 @@ static VOID Ext4UnloadWatchThread(_In_ PVOID Context) {
         KeDelayExecutionThread(KernelMode, FALSE, &Interval);
     }
 
+    Ext4UnloadMark(L"UnloadStep", 4);
     DbgPrint("ext4drv: unload pending, tearing down control device\n");
     Ext4DeleteControlDevice();
+    Ext4UnloadMark(L"UnloadStep", 5);
     Ext4ReleaseSelfHandle(TRUE);
+    Ext4UnloadMark(L"UnloadStep", 6);
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
 
@@ -3606,6 +3638,16 @@ NTSTATUS Ext4DeviceControl(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
 
     InterlockedExchange(&Ext4UnloadPrepared, TRUE);
     ExReleaseResourceLite(&Ext4MountResource);
+    Ext4UnloadMark(L"UnloadStep", 1);
+
+    /* Unregister di luar Ext4MountResource: IoUnregisterFileSystem memegang
+     * database filesystem I/O manager secara exclusive, sementara mount yang
+     * sedang berjalan memegangnya shared lalu menunggu Ext4MountResource.
+     * Urutan ini juga yang membuat sc stop hanya perlu menandai device. */
+    if (InterlockedExchange(&Ext4FileSystemRegistered, FALSE)) {
+        IoUnregisterFileSystem(DeviceObject);
+    }
+    Ext4UnloadMark(L"UnloadStep", 2);
 
     DbgPrint("ext4drv: prepare unload\n");
     KeSetEvent(&Ext4UnloadRequest, IO_NO_INCREMENT, FALSE);
@@ -3615,7 +3657,9 @@ NTSTATUS Ext4DeviceControl(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
 VOID Ext4Unload(_In_ PDRIVER_OBJECT DriverObject) {
     PDEVICE_OBJECT Device;
 
+    Ext4UnloadMark(L"UnloadStep", 8);
     Ext4StopUnloadWatch();
+    Ext4UnloadMark(L"UnloadStep", 9);
 
     if (Ext4ControlDevice) {
         Ext4DeleteControlDevice();
@@ -3635,6 +3679,14 @@ VOID Ext4Unload(_In_ PDRIVER_OBJECT DriverObject) {
         }
         Device = Next;
     }
+    Ext4UnloadMark(L"UnloadStep", 10);
+
+    if (Ext4ControlDeviceRef) {
+        ObDereferenceObject(Ext4ControlDeviceRef);
+        Ext4ControlDeviceRef = NULL;
+    }
+    Ext4UnloadMark(L"UnloadStep", 11);
+
     ExDeleteResourceLite(&Ext4MountResource);
     Ext4FreeRegistryPath();
     DbgPrint("ext4drv: unloaded\n");
@@ -3844,6 +3896,17 @@ NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING Regi
 
     Ext4ControlDevice = ControlDevice;
 
+    /* Device yang baru dibuat tidak boleh membawa flag pending. Bila layout
+     * DEVOBJ_EXTENSION tidak dikenal, watcher hanya memakai fallback open. */
+    {
+        PEXT4_DEVOBJ_EXTENSION Extension = Ext4DevObjExtension(ControlDevice);
+        Ext4UnloadFlagUsable = (Extension != NULL &&
+                                (Extension->ExtensionFlags & 0x1F) == 0);
+        Ext4UnloadMark(L"UnloadFlagsAtLoad",
+                       Extension ? Extension->ExtensionFlags : 0xFFFFFFFF);
+        Ext4UnloadMark(L"UnloadStep", 0);
+    }
+
     /* Self-handle: referensi file object inilah yang nanti dilepas untuk
      * memicu penghapusan device terakhir setelah "sc stop". */
     {
@@ -3899,6 +3962,12 @@ NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING Regi
 
     IoRegisterFileSystem(ControlDevice);
     InterlockedExchange(&Ext4FileSystemRegistered, TRUE);
+
+    /* Referensi ekstra ditahan sampai akhir Ext4Unload, seperti referensi
+     * pada file system device di driver referensi. Tanpa ini device object
+     * bisa hilang sebelum DriverUnload selesai memakai Ext4RegistryPath. */
+    ObReferenceObject(ControlDevice);
+    Ext4ControlDeviceRef = ControlDevice;
 
     DbgPrint("ext4drv: loaded (allowwrite=%s, uuid=%s)\n",
              Policy.Allow ? "enabled" : "disabled",
