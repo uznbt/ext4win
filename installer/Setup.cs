@@ -28,6 +28,7 @@ namespace Ext4Win.Setup
                 // baru dijalankan agar upgrade dari versi lama tidak macet.
                 CleanupLegacyBroker();
                 StopProcesses("Ext4WinControl");
+                if (!StopDriverService()) return 1;
 
                 if (IsProcessRunning("Ext4WinBroker"))
                 {
@@ -122,6 +123,124 @@ namespace Ext4Win.Setup
 
             StopProcesses("Ext4WinBroker");
             RunProcess("sc.exe", "delete ext4win-broker");
+        }
+
+        // Cleanup versi lama memakai ServiceController yang tidak melihat
+        // driver kernel. Hentikan ext4drv dari setup (berjalan elevated)
+        // sebelum MSI agar file driver tidak terkunci saat uninstall lama.
+        private static bool StopDriverService()
+        {
+            if (!DriverServiceExists()) return true;
+
+            RunProcess("sc.exe", "stop ext4drv");
+            if (!WaitForDriverStopped(30))
+            {
+                MessageBox.Show(
+                    "Driver ext4drv masih berjalan dan tidak bisa dihentikan.\n\n" +
+                    "Unmount semua volume ext4 lewat ext4win Control, lalu " +
+                    "jalankan setup ini lagi. Jika masih gagal, restart Windows " +
+                    "dan jalankan setup sebelum membuka ext4win Control.",
+                    "ext4win Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
+            }
+
+            // Best-effort; aplikasi akan membuat service baru saat setup driver.
+            RunProcess("sc.exe", "delete ext4drv");
+            for (int i = 0; i < 20; i++)
+            {
+                if (!DriverServiceExists()) break;
+                System.Threading.Thread.Sleep(250);
+            }
+            return true;
+        }
+
+        private static bool DriverServiceExists()
+        {
+            ProcessResult result = RunProcessCapture("sc.exe", "query ext4drv");
+            if (result.ExitCode == 0) return true;
+            if (result.Output.IndexOf("1060", StringComparison.Ordinal) >= 0)
+                return false;
+            return true;
+        }
+
+        private static bool WaitForDriverStopped(int timeoutSeconds)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+            while (DateTime.UtcNow < deadline)
+            {
+                ProcessResult result = RunProcessCapture("sc.exe", "query ext4drv");
+                if (result.ExitCode != 0 &&
+                    result.Output.IndexOf("1060", StringComparison.Ordinal) >= 0)
+                    return true;
+
+                if (ParseServiceState(result.Output) == 1) return true;
+                System.Threading.Thread.Sleep(500);
+            }
+            return false;
+        }
+
+        private static int ParseServiceState(string output)
+        {
+            if (output == null) return -1;
+            int index = output.IndexOf("STATE", StringComparison.OrdinalIgnoreCase);
+            if (index < 0) return -1;
+            int colon = output.IndexOf(':', index);
+            if (colon < 0) return -1;
+
+            int position = colon + 1;
+            while (position < output.Length && char.IsWhiteSpace(output[position]))
+                position++;
+            int start = position;
+            while (position < output.Length && char.IsDigit(output[position]))
+                position++;
+            if (position == start) return -1;
+
+            int state;
+            return int.TryParse(output.Substring(start, position - start), out state)
+                ? state : -1;
+        }
+
+        private static ProcessResult RunProcessCapture(string fileName, string arguments)
+        {
+            ProcessResult result = new ProcessResult();
+            try
+            {
+                ProcessStartInfo info = new ProcessStartInfo(fileName, arguments);
+                info.UseShellExecute = false;
+                info.CreateNoWindow = true;
+                info.RedirectStandardOutput = true;
+                info.RedirectStandardError = true;
+                using (Process process = Process.Start(info))
+                {
+                    if (process == null)
+                    {
+                        result.ExitCode = -1;
+                        return result;
+                    }
+                    if (!process.WaitForExit(20000))
+                    {
+                        try { process.Kill(); }
+                        catch { }
+                        result.ExitCode = -1;
+                        return result;
+                    }
+                    result.ExitCode = process.ExitCode;
+                    result.Output = (process.StandardOutput.ReadToEnd() + " " +
+                                     process.StandardError.ReadToEnd()).Trim();
+                }
+            }
+            catch (Exception ex)
+            {
+                result.ExitCode = -1;
+                result.Output = ex.Message;
+            }
+            return result;
+        }
+
+        private sealed class ProcessResult
+        {
+            public int ExitCode;
+            public string Output = "";
         }
 
         private static ServiceController FindService(string name)

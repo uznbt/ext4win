@@ -171,42 +171,125 @@ internal static class Program
         }
     }
 
+    // ServiceController.GetServices() hanya mengembalikan service Win32,
+    // bukan driver kernel (ext4drv bertipe filesys). Karena itu service
+    // driver harus diperiksa dan dihentikan lewat sc.exe; kalau memakai
+    // ServiceController, file ext4drv.sys masih terkunci saat dihapus.
     private static bool RemoveService()
     {
-        ServiceController service = FindService(ServiceName);
-        if (service == null) return true;
+        if (!DriverServiceExists()) return true;
 
-        try
+        int stop = RunProcess("sc.exe", "stop " + ServiceName, 30000);
+        if (!WaitForDriverState(1, 30))
         {
-            if (service.Status != ServiceControllerStatus.Stopped)
-            {
-                try
-                {
-                    service.Stop();
-                }
-                catch (InvalidOperationException)
-                {
-                    // Service mungkin sudah berhenti.
-                }
-
-                if (!WaitForStatus(service, ServiceControllerStatus.Stopped, 20))
-                    return false;
-            }
-        }
-        finally
-        {
-            service.Dispose();
+            if (!DriverServiceExists()) return true;
+            Log("Service " + ServiceName + " tidak berhenti (sc stop exit " +
+                stop.ToString(CultureInfo.InvariantCulture) + ").");
+            return false;
         }
 
         RunProcess("sc.exe", "delete " + ServiceName, 20000);
         for (int i = 0; i < 40; i++)
         {
-            ServiceController current = FindService(ServiceName);
-            if (current == null) return true;
-            current.Dispose();
+            if (!DriverServiceExists()) return true;
+            Thread.Sleep(250);
+        }
+        Log("Service " + ServiceName + " masih terdaftar setelah sc delete.");
+        return false;
+    }
+
+    private static bool DriverServiceExists()
+    {
+        ProcessResult result = RunProcessCapture("sc.exe", "query " + ServiceName);
+        if (result.ExitCode == 0) return true;
+        if (result.Output.IndexOf("1060", StringComparison.Ordinal) >= 0)
+            return false;
+        // Access denied atau error lain: anggap masih ada agar cleanup
+        // tidak menghapus file driver yang kemungkinan masih terkunci.
+        return true;
+    }
+
+    private static bool WaitForDriverState(int wantedState, int timeoutSeconds)
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            ProcessResult result = RunProcessCapture("sc.exe", "query " + ServiceName);
+            if (result.ExitCode != 0 &&
+                result.Output.IndexOf("1060", StringComparison.Ordinal) >= 0)
+                return true;
+
+            int state = ParseServiceState(result.Output);
+            if (state == wantedState) return true;
             Thread.Sleep(500);
         }
         return false;
+    }
+
+    private static int ParseServiceState(string output)
+    {
+        if (output == null) return -1;
+        int index = output.IndexOf("STATE", StringComparison.OrdinalIgnoreCase);
+        if (index < 0) return -1;
+        int colon = output.IndexOf(':', index);
+        if (colon < 0) return -1;
+
+        int position = colon + 1;
+        while (position < output.Length && char.IsWhiteSpace(output[position]))
+            position++;
+        int start = position;
+        while (position < output.Length && char.IsDigit(output[position]))
+            position++;
+        if (position == start) return -1;
+
+        int state;
+        return int.TryParse(output.Substring(start, position - start),
+                            NumberStyles.Integer, CultureInfo.InvariantCulture,
+                            out state) ? state : -1;
+    }
+
+    private static ProcessResult RunProcessCapture(string fileName, string arguments)
+    {
+        ProcessResult result = new ProcessResult();
+        try
+        {
+            ProcessStartInfo startInfo = new ProcessStartInfo(fileName, arguments);
+            startInfo.UseShellExecute = false;
+            startInfo.CreateNoWindow = true;
+            startInfo.RedirectStandardOutput = true;
+            startInfo.RedirectStandardError = true;
+
+            using (Process process = Process.Start(startInfo))
+            {
+                if (process == null)
+                {
+                    result.ExitCode = -1;
+                    return result;
+                }
+                if (!process.WaitForExit(20000))
+                {
+                    try { process.Kill(); }
+                    catch { }
+                    result.ExitCode = -1;
+                    return result;
+                }
+                result.ExitCode = process.ExitCode;
+                result.Output = (process.StandardOutput.ReadToEnd() + " " +
+                                 process.StandardError.ReadToEnd()).Trim();
+            }
+        }
+        catch (Exception ex)
+        {
+            result.ExitCode = -1;
+            result.Output = ex.Message;
+        }
+        return result;
+    }
+
+    private sealed class ProcessResult
+    {
+        public int ExitCode;
+        public string Output = "";
     }
 
     private static ServiceController FindService(string name)
