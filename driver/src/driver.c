@@ -43,7 +43,23 @@
 
 static UNICODE_STRING   Ext4RegistryPath;
 static PDEVICE_OBJECT   Ext4ControlDevice = NULL;
-static BOOLEAN          Ext4UnloadPrepared = FALSE;
+static volatile LONG    Ext4UnloadPrepared = 0;
+static volatile LONG    Ext4UnloadStop = 0;
+static volatile LONG    Ext4FileSystemRegistered = 0;
+
+/* Self-handle ke control device dan thread pemantau unload. Windows tidak
+ * pernah memanggil DriverUnload selama driver filesystem masih memiliki
+ * device object: "sc stop" hanya menandai setiap device dengan
+ * DOE_UNLOAD_PENDING lalu service tetap STOP_PENDING. Thread ini menunggu
+ * prepare-unload, membaca tanda itu dari DEVOBJ_EXTENSION, lalu melakukan
+ * sendiri urutan unregister/hapus device dan melepas self-handle. Referensi
+ * terakhir yang dilepas dengan ObDereferenceObjectDeferDelete membuat I/O
+ * manager menghapus device terakhir dan memanggil Ext4Unload dari system
+ * worker, bukan dari stack thread pemantau. */
+static HANDLE           Ext4SelfHandle = NULL;
+static PETHREAD         Ext4UnloadThread = NULL;
+static KEVENT           Ext4UnloadRequest;
+static ERESOURCE        Ext4MountResource;
 
 #define EXT4_UUID_POOL_TAG '4txP'
 #define EXT4_UUID_MAX_CHARS 64
@@ -51,11 +67,10 @@ static BOOLEAN          Ext4UnloadPrepared = FALSE;
 #define EXT4_CONTROL_DEVICE_NAME L"\\Device\\ext4drv"
 #define EXT4_CONTROL_DOS_NAME    L"\\DosDevices\\ext4drv"
 
-/* Setup/uninstall mengirim IOCTL ini sebelum "sc stop". Driver filesystem
- * yang masih memiliki device object tidak akan pernah dipanggil
- * DriverUnload oleh I/O manager: sc stop hanya menandai device dengan
- * DOE_UNLOAD_PENDING lalu menunggu selamanya. Unregister + hapus control
- * device lebih dulu membuat sc stop bisa benar-benar meng-unload driver. */
+/* Setup/uninstall mengirim IOCTL ini sebelum "sc stop". IOCTL hanya
+ * memvalidasi bahwa tidak ada volume ter-mount dan membangunkan thread
+ * pemantau; thread itulah yang menghapus control device setelah "sc stop"
+ * menandainya. */
 #define EXT4_IOCTL_PREPARE_UNLOAD \
     CTL_CODE(FILE_DEVICE_DISK_FILE_SYSTEM, 0x800, METHOD_BUFFERED, FILE_WRITE_ACCESS)
 
@@ -3075,7 +3090,8 @@ static VOID Ext4UnmountVcb(_In_ PEXT4_VCB Vcb) {
     ExDeleteResourceLite(&Vcb->VcbResource);
 }
 
-static NTSTATUS Ext4MountVolume(_In_ PDEVICE_OBJECT ControlDevice, _In_ PIRP Irp) {
+static NTSTATUS Ext4MountVolumeInternal(_In_ PDEVICE_OBJECT ControlDevice,
+                                        _In_ PIRP Irp) {
     PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
     PVPB Vpb = Stack->Parameters.MountVolume.Vpb;
     PDEVICE_OBJECT Target = Stack->Parameters.MountVolume.DeviceObject;
@@ -3173,6 +3189,23 @@ Fail:
     if (Vcb && Vcb->Ext4Fs.dev) ext4_unmount(&Vcb->Ext4Fs);
     if (Vcb) ExDeleteResourceLite(&Vcb->VcbResource);
     if (VolumeDevice) IoDeleteDevice(VolumeDevice);
+    return Status;
+}
+
+/* Mount dan prepare-unload diserialisasi: prepare memegang resource yang
+ * sama saat memeriksa device volume, jadi tidak ada mount yang bisa lolos
+ * setelah flag unload diset. */
+static NTSTATUS Ext4MountVolume(_In_ PDEVICE_OBJECT ControlDevice,
+                                _In_ PIRP Irp) {
+    NTSTATUS Status;
+
+    ExAcquireResourceExclusiveLite(&Ext4MountResource, TRUE);
+    if (Ext4UnloadPrepared) {
+        Status = STATUS_UNRECOGNIZED_VOLUME;
+    } else {
+        Status = Ext4MountVolumeInternal(ControlDevice, Irp);
+    }
+    ExReleaseResourceLite(&Ext4MountResource);
     return Status;
 }
 
@@ -3383,23 +3416,161 @@ NTSTATUS Ext4Dispatch(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
 
 /* --------------------------------------------------------------- driver */
 
-/* Unregister filesystem lalu hapus control device. Setelah ini driver tidak
- * punya device object lagi, sehingga sc stop bisa memanggil Ext4Unload.
- * IoDeleteDevice menunda pembebasan object sampai handle/IRP terakhir
- * dilepas, jadi aman dipanggil dari dispatch IOCTL yang sedang berjalan. */
+/* DEVOBJ_EXTENSION privat yang menyimpan ExtensionFlags. Layout ini tidak
+ * diekspor WDK, tetapi tidak berubah sejak NT 3.51 dan dipakai driver
+ * filesystem lain untuk membaca DOE_UNLOAD_PENDING. Type dan DeviceObject
+ * di depan dipakai sebagai penjaga sebelum membaca flag. */
+typedef struct _EXT4_DEVOBJ_EXTENSION {
+    CSHORT          Type;
+    USHORT          Size;
+    PDEVICE_OBJECT  DeviceObject;
+    ULONG           PowerFlags;
+    PVOID           Dope;
+    ULONG           ExtensionFlags;
+} EXT4_DEVOBJ_EXTENSION, *PEXT4_DEVOBJ_EXTENSION;
+
+#define EXT4_DOE_UNLOAD_PENDING 0x00000001
+#define EXT4_UNLOAD_POLL_MS     10
+
+static PEXT4_DEVOBJ_EXTENSION Ext4DevObjExtension(
+    _In_ PDEVICE_OBJECT DeviceObject
+) {
+    PEXT4_DEVOBJ_EXTENSION Extension =
+        (PEXT4_DEVOBJ_EXTENSION)DeviceObject->DeviceObjectExtension;
+
+    if (Extension == NULL ||
+        Extension->Type != IO_TYPE_DEVICE_OBJECT_EXTENSION ||
+        Extension->DeviceObject != DeviceObject) {
+        return NULL;
+    }
+    return Extension;
+}
+
+/* Cadangan bila layout DEVOBJ_EXTENSION tidak dikenal: setelah "sc stop",
+ * I/O manager menolak membuka device yang sudah ditandai unload. */
+static BOOLEAN Ext4UnloadPendingByOpen(VOID) {
+    OBJECT_ATTRIBUTES Attributes;
+    UNICODE_STRING Name;
+    IO_STATUS_BLOCK IoStatus;
+    HANDLE Handle = NULL;
+    NTSTATUS Status;
+
+    RtlInitUnicodeString(&Name, EXT4_CONTROL_DEVICE_NAME);
+    InitializeObjectAttributes(&Attributes, &Name,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE,
+                               NULL, NULL);
+    Status = ZwOpenFile(&Handle, FILE_READ_ATTRIBUTES, &Attributes, &IoStatus,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE, 0);
+    if (NT_SUCCESS(Status)) {
+        ZwClose(Handle);
+        return FALSE;
+    }
+    return (Status == STATUS_NO_SUCH_DEVICE || Status == STATUS_DELETE_PENDING);
+}
+
+static BOOLEAN Ext4IsUnloadPending(_In_ PDEVICE_OBJECT DeviceObject) {
+    PEXT4_DEVOBJ_EXTENSION Extension = Ext4DevObjExtension(DeviceObject);
+
+    if (Extension == NULL) return Ext4UnloadPendingByOpen();
+    return (Extension->ExtensionFlags & EXT4_DOE_UNLOAD_PENDING) != 0;
+}
+
+static VOID Ext4FreeRegistryPath(VOID) {
+    if (Ext4RegistryPath.Buffer) {
+        ExFreePoolWithTag(Ext4RegistryPath.Buffer, EXT4_UUID_POOL_TAG);
+        RtlZeroMemory(&Ext4RegistryPath, sizeof(Ext4RegistryPath));
+    }
+}
+
+/* Unregister filesystem lalu hapus control device. Pointer ditukar lebih
+ * dulu supaya thread pemantau dan Ext4Unload tidak menghapus device yang
+ * sama dua kali. */
 static VOID Ext4DeleteControlDevice(VOID) {
-    PDEVICE_OBJECT Control = Ext4ControlDevice;
+    PDEVICE_OBJECT Control = (PDEVICE_OBJECT)InterlockedExchangePointer(
+        (PVOID volatile *)&Ext4ControlDevice, NULL);
     UNICODE_STRING DosName;
 
-    if (!Control || Ext4UnloadPrepared) return;
-
-    Ext4UnloadPrepared = TRUE;
-    Ext4ControlDevice = NULL;
+    if (!Control) return;
 
     RtlInitUnicodeString(&DosName, EXT4_CONTROL_DOS_NAME);
     IoDeleteSymbolicLink(&DosName);
-    IoUnregisterFileSystem(Control);
+
+    if (InterlockedExchange(&Ext4FileSystemRegistered, FALSE)) {
+        IoUnregisterFileSystem(Control);
+    }
     IoDeleteDevice(Control);
+    DbgPrint("ext4drv: control device removed\n");
+}
+
+/* Lepaskan self-handle. Deferred TRUE dipakai thread pemantau: file object
+ * tetap direferensikan sampai system worker menghapusnya, sehingga device
+ * terakhir baru hilang di sana dan DriverUnload tidak berjalan di stack
+ * thread pemantau. */
+static VOID Ext4ReleaseSelfHandle(_In_ BOOLEAN Deferred) {
+    HANDLE Handle = (HANDLE)InterlockedExchangePointer(
+        (PVOID volatile *)&Ext4SelfHandle, NULL);
+    PFILE_OBJECT FileObject = NULL;
+    NTSTATUS Status;
+
+    if (!Handle) return;
+
+    if (!Deferred) {
+        ZwClose(Handle);
+        return;
+    }
+
+    Status = ObReferenceObjectByHandle(Handle, 0, *IoFileObjectType,
+                                       KernelMode, (PVOID *)&FileObject, NULL);
+    ZwClose(Handle);
+    if (NT_SUCCESS(Status)) {
+        ObDereferenceObjectDeferDelete(FileObject);
+    }
+}
+
+/* Thread pemantau: dipicu IOCTL prepare-unload, menunggu "sc stop" menandai
+ * control device, lalu menyelesaikan unload sendiri. */
+static VOID Ext4UnloadWatchThread(_In_ PVOID Context) {
+    LARGE_INTEGER Interval;
+
+    UNREFERENCED_PARAMETER(Context);
+
+    KeWaitForSingleObject(&Ext4UnloadRequest, Executive, KernelMode, FALSE, NULL);
+
+    for (;;) {
+        PDEVICE_OBJECT Control;
+
+        if (InterlockedCompareExchange(&Ext4UnloadStop, 0, 0) != 0) {
+            PsTerminateSystemThread(STATUS_SUCCESS);
+        }
+
+        Control = Ext4ControlDevice;
+        if (!Control) break;
+        if (Ext4IsUnloadPending(Control)) break;
+
+        Interval.QuadPart = -EXT4_UNLOAD_POLL_MS * 1000 * 10;
+        KeDelayExecutionThread(KernelMode, FALSE, &Interval);
+    }
+
+    DbgPrint("ext4drv: unload pending, tearing down control device\n");
+    Ext4DeleteControlDevice();
+    Ext4ReleaseSelfHandle(TRUE);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+/* Dipanggil dari Ext4Unload. Bila unload datang lewat jalur lain (tanpa
+ * prepare), hentikan thread pemantau supaya tidak ikut menghapus device
+ * saat DriverUnload sudah berjalan. */
+static VOID Ext4StopUnloadWatch(VOID) {
+    InterlockedExchange(&Ext4UnloadStop, TRUE);
+    KeSetEvent(&Ext4UnloadRequest, IO_NO_INCREMENT, FALSE);
+
+    if (Ext4UnloadThread) {
+        KeWaitForSingleObject(Ext4UnloadThread, Executive, KernelMode,
+                              FALSE, NULL);
+        ObDereferenceObject(Ext4UnloadThread);
+        Ext4UnloadThread = NULL;
+    }
+    Ext4ReleaseSelfHandle(FALSE);
 }
 
 NTSTATUS Ext4DeviceControl(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
@@ -3412,6 +3583,15 @@ NTSTATUS Ext4DeviceControl(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
         return Ext4CompleteIrp(Irp, STATUS_INVALID_DEVICE_REQUEST, 0);
     }
 
+    /* Resource yang sama dipakai Ext4MountVolume: setelah flag diset tidak
+     * ada mount baru yang bisa lolos di antara pemeriksaan dan sc stop. */
+    ExAcquireResourceExclusiveLite(&Ext4MountResource, TRUE);
+
+    if (Ext4UnloadPrepared) {
+        ExReleaseResourceLite(&Ext4MountResource);
+        return Ext4CompleteIrp(Irp, STATUS_SUCCESS, 0);
+    }
+
     /* Jangan lepas driver selama masih ada volume ext4 yang ter-mount.
      * Setup dan aplikasi sudah memeriksa ini, driver mengulanginya agar
      * IOCTL tidak bisa memutus volume yang sedang dipakai. */
@@ -3419,17 +3599,23 @@ NTSTATUS Ext4DeviceControl(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
          Device;
          Device = Device->NextDevice) {
         if (Device != DeviceObject) {
+            ExReleaseResourceLite(&Ext4MountResource);
             return Ext4CompleteIrp(Irp, STATUS_DEVICE_BUSY, 0);
         }
     }
 
+    InterlockedExchange(&Ext4UnloadPrepared, TRUE);
+    ExReleaseResourceLite(&Ext4MountResource);
+
     DbgPrint("ext4drv: prepare unload\n");
-    Ext4DeleteControlDevice();
+    KeSetEvent(&Ext4UnloadRequest, IO_NO_INCREMENT, FALSE);
     return Ext4CompleteIrp(Irp, STATUS_SUCCESS, 0);
 }
 
 VOID Ext4Unload(_In_ PDRIVER_OBJECT DriverObject) {
     PDEVICE_OBJECT Device;
+
+    Ext4StopUnloadWatch();
 
     if (Ext4ControlDevice) {
         Ext4DeleteControlDevice();
@@ -3449,10 +3635,8 @@ VOID Ext4Unload(_In_ PDRIVER_OBJECT DriverObject) {
         }
         Device = Next;
     }
-    if (Ext4RegistryPath.Buffer) {
-        ExFreePoolWithTag(Ext4RegistryPath.Buffer, EXT4_UUID_POOL_TAG);
-        RtlZeroMemory(&Ext4RegistryPath, sizeof(Ext4RegistryPath));
-    }
+    ExDeleteResourceLite(&Ext4MountResource);
+    Ext4FreeRegistryPath();
     DbgPrint("ext4drv: unloaded\n");
 }
 
@@ -3586,6 +3770,9 @@ NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING Regi
     NTSTATUS Status;
     ULONG Index;
 
+    ExInitializeResourceLite(&Ext4MountResource);
+    KeInitializeEvent(&Ext4UnloadRequest, NotificationEvent, FALSE);
+
     /* Simpan salinan path registry; kebijakan R/W dibaca ulang pada setiap
      * mount agar perubahan AllowWrite/WriteVolumeUuid tidak perlu reboot. */
     if (RegistryPath && RegistryPath->Buffer && RegistryPath->Length) {
@@ -3640,10 +3827,7 @@ NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING Regi
         NULL,
         &ControlDevice);
     if (!NT_SUCCESS(Status)) {
-        if (Ext4RegistryPath.Buffer) {
-            ExFreePoolWithTag(Ext4RegistryPath.Buffer, EXT4_UUID_POOL_TAG);
-            RtlZeroMemory(&Ext4RegistryPath, sizeof(Ext4RegistryPath));
-        }
+        Ext4FreeRegistryPath();
         return Status;
     }
 
@@ -3654,15 +3838,67 @@ NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING Regi
     Status = IoCreateSymbolicLink(&DosName, &DeviceName);
     if (!NT_SUCCESS(Status)) {
         IoDeleteDevice(ControlDevice);
-        if (Ext4RegistryPath.Buffer) {
-            ExFreePoolWithTag(Ext4RegistryPath.Buffer, EXT4_UUID_POOL_TAG);
-            RtlZeroMemory(&Ext4RegistryPath, sizeof(Ext4RegistryPath));
-        }
+        Ext4FreeRegistryPath();
         return Status;
     }
 
-    IoRegisterFileSystem(ControlDevice);
     Ext4ControlDevice = ControlDevice;
+
+    /* Self-handle: referensi file object inilah yang nanti dilepas untuk
+     * memicu penghapusan device terakhir setelah "sc stop". */
+    {
+        OBJECT_ATTRIBUTES Attributes;
+        IO_STATUS_BLOCK IoStatus;
+        HANDLE Handle = NULL;
+
+        InitializeObjectAttributes(&Attributes, &DeviceName,
+                                   OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE,
+                                   NULL, NULL);
+        Status = ZwCreateFile(&Handle, FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                              &Attributes, &IoStatus, NULL, 0,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              FILE_OPEN, 0, NULL, 0);
+        if (!NT_SUCCESS(Status)) {
+            DbgPrint("ext4drv: cannot open own control device (%08X)\n", Status);
+            Ext4DeleteControlDevice();
+            Ext4FreeRegistryPath();
+            return Status;
+        }
+        Ext4SelfHandle = Handle;
+    }
+
+    /* Thread pemantau. Bila tidak bisa dibuat, lebih baik gagal load:
+     * service tanpa pemantau akan macet STOP_PENDING saat sc stop. */
+    {
+        HANDLE ThreadHandle = NULL;
+
+        Status = PsCreateSystemThread(&ThreadHandle, THREAD_ALL_ACCESS, NULL,
+                                      NULL, NULL, Ext4UnloadWatchThread, NULL);
+        if (NT_SUCCESS(Status)) {
+            NTSTATUS ReferenceStatus = ObReferenceObjectByHandle(
+                ThreadHandle, THREAD_ALL_ACCESS, *PsThreadType, KernelMode,
+                (PVOID *)&Ext4UnloadThread, NULL);
+            if (!NT_SUCCESS(ReferenceStatus)) {
+                /* Thread sudah berjalan tanpa referensi; minta berhenti dan
+                 * tunggu lewat handle sebelum membersihkan device. */
+                InterlockedExchange(&Ext4UnloadStop, TRUE);
+                KeSetEvent(&Ext4UnloadRequest, IO_NO_INCREMENT, FALSE);
+                ZwWaitForSingleObject(ThreadHandle, FALSE, NULL);
+                Status = ReferenceStatus;
+            }
+            ZwClose(ThreadHandle);
+        }
+        if (!NT_SUCCESS(Status)) {
+            DbgPrint("ext4drv: cannot start unload watch thread (%08X)\n", Status);
+            Ext4ReleaseSelfHandle(FALSE);
+            Ext4DeleteControlDevice();
+            Ext4FreeRegistryPath();
+            return Status;
+        }
+    }
+
+    IoRegisterFileSystem(ControlDevice);
+    InterlockedExchange(&Ext4FileSystemRegistered, TRUE);
 
     DbgPrint("ext4drv: loaded (allowwrite=%s, uuid=%s)\n",
              Policy.Allow ? "enabled" : "disabled",
