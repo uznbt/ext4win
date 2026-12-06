@@ -291,7 +291,7 @@ Import-Certificate -FilePath x64\Release\ext4drv.cer `
   -CertStoreLocation Cert:\LocalMachine\TrustedPublisher
 
 # Buat service driver
-sc.exe create ext4drv type= filesystem start= demand `
+sc.exe create ext4drv type= filesys start= demand `
   binPath= C:\Windows\System32\drivers\ext4drv.sys
 Copy-Item x64\Release\ext4drv.sys C:\Windows\System32\drivers\ext4drv.sys
 sc.exe start ext4drv

@@ -17,6 +17,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $serviceName = 'ext4drv'
+$brokerServiceName = 'ext4win-broker'
 $installDir = Join-Path $env:ProgramFiles 'ext4win'
 $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ext4win'
 $serviceKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\ext4drv'
@@ -71,6 +72,31 @@ function Stop-InstalledApp {
     }
 }
 
+function Remove-LegacyBroker {
+    $broker = Get-Service -Name $brokerServiceName -ErrorAction SilentlyContinue
+    if ($broker) {
+        if ($broker.Status -ne 'Stopped') {
+            & sc.exe stop $brokerServiceName | Out-Null
+            $deadline = (Get-Date).AddSeconds(10)
+            do {
+                Start-Sleep -Milliseconds 250
+                $broker = Get-Service -Name $brokerServiceName -ErrorAction SilentlyContinue
+            } while ($broker -and $broker.Status -ne 'Stopped' -and (Get-Date) -lt $deadline)
+        }
+        & sc.exe delete $brokerServiceName | Out-Null
+    }
+
+    Get-Process -Name 'Ext4WinBroker' -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 300
+        }
+        catch {
+            # Proses bisa berakhir saat diperiksa; abaikan.
+        }
+    }
+}
+
 if (-not (Test-Administrator)) {
     $argument = '-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $PSCommandPath
     if ($Quiet) { $argument += ' -Quiet' }
@@ -90,6 +116,7 @@ try {
     if (-not $Quiet) { Write-Host 'Menghentikan dan menghapus service ext4drv...' }
 
     Stop-InstalledApp
+    Remove-LegacyBroker
 
     # Cabut policy lebih dulu supaya volume tidak bisa dibuka R/W bila proses
     # uninstall terhenti di tengah jalan.

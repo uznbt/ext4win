@@ -739,7 +739,7 @@ namespace Ext4Win.Control
 
                 Log("Membuat service ext4drv...");
                 ProcessResult create = RunProcess("sc.exe",
-                    "create ext4drv type= filesystem start= demand binPath= " +
+                    "create ext4drv type= filesys start= demand binPath= " +
                     Quote(destination), 20000);
                 Log("sc create: " + create.Output);
                 if (create.ExitCode != 0)

@@ -83,7 +83,7 @@ certificate store tidak dihapus. Uninstaller juga bisa dijalankan manual lewat
 Release GitHub menyediakan bootstrapper satu file:
 
 ```text
-ext4win-Setup-0.2.2-x64.exe
+ext4win-Setup-0.2.3-x64.exe
 ```
 
 Double-click file tersebut. EXE mengekstrak MSI yang tertanam ke folder
@@ -100,7 +100,7 @@ yang diperlukan pengguna.
 Release GitHub juga menyediakan MSI per-machine:
 
 ```powershell
-msiexec /i ext4win-Setup-0.2.2-x64.msi
+msiexec /i ext4win-Setup-0.2.3-x64.msi
 ```
 
 MSI rilis memasang `Ext4WinControl.exe`, `Ext4WinCleanup.exe`, `ext4win.exe`
@@ -115,7 +115,7 @@ INF/PnP.
 membawa driver tertanam dan mengekstraknya ke
 `%ProgramData%\ext4win\driver`, tetapi tidak membuat shortcut atau entri
 Settings. Untuk paket lengkap aplikasi + CLI + folder `driver\`, gunakan
-`ext4win-portable-0.2.2-x64.zip`.
+`ext4win-portable-0.2.3-x64.zip`.
 
 CLI native bisa langsung dipakai setelah MSI terpasang:
 
@@ -195,11 +195,24 @@ Jika dipasang lewat MSI, jangan pakai perintah di atas; gunakan
 **Settings > Apps** atau:
 
 ```powershell
-msiexec /x ext4win-Setup-0.2.2-x64.msi
+msiexec /x ext4win-Setup-0.2.3-x64.msi
 ```
 
 Sertifikat uji tidak dihapus oleh perintah di atas. Hapus manual dari
 `certlm.msc` jika sudah tidak diperlukan.
+
+Jika uninstall versi lama gagal dengan `Ext4WinBroker.exe` atau pesan
+`There is a problem with this Windows Installer package`, hentikan service
+broker lama lalu ulangi uninstall:
+
+```powershell
+sc.exe stop ext4win-broker
+sc.exe delete ext4win-broker
+taskkill /f /im Ext4WinBroker.exe
+```
+
+Setup `0.2.3` dan `Ext4WinCleanup.exe` terbaru membersihkan service lama ini
+otomatis.
 
 ## Pengaman
 

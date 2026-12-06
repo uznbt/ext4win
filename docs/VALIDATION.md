@@ -22,7 +22,7 @@ native saat ini. Tidak ada klaim untuk pengujian yang belum dilakukan.
 
 - Linux: GCC, `mke2fs`, `e2fsck`, `dd`.
 - Windows: GitHub Actions `windows-2022`, MSVC 2022, PowerShell 5.1.
-- Versi saat validasi: `0.2.2`.
+- Versi saat validasi: `0.2.3`.
 
 ## Build CLI
 
@@ -41,7 +41,7 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror \
 Windows:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1 -Version 0.2.2
+powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1 -Version 0.2.3
 ```
 
 CI run `47551125984` menyelesaikan build MSVC tanpa warning, menjalankan smoke

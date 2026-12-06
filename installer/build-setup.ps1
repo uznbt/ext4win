@@ -10,8 +10,8 @@
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File installer\build-setup.ps1 `
-        -Msi dist\ext4win-Setup-0.2.2-x64.msi `
-        -Output dist\ext4win-Setup-0.2.2-x64.exe
+        -Msi dist\ext4win-Setup-0.2.3-x64.msi `
+        -Output dist\ext4win-Setup-0.2.3-x64.exe
 #>
 [CmdletBinding()]
 param(
@@ -60,6 +60,7 @@ $cscArgs = @(
     "/win32manifest:$manifest",
     "/resource:$msiFull,ext4win.msi",
     '/reference:System.dll',
+    '/reference:System.ServiceProcess.dll',
     '/reference:System.Windows.Forms.dll',
     $source
 )

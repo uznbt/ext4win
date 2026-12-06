@@ -11,6 +11,8 @@ internal static class Program
 {
     private const string ServiceName = "ext4drv";
     private const string AppName = "ext4win";
+    private const string BrokerServiceName = "ext4win-broker";
+    private const string BrokerProcessName = "Ext4WinBroker";
 
     private static int Main(string[] args)
     {
@@ -32,6 +34,7 @@ internal static class Program
             }
 
             StopControlApp();
+            RemoveLegacyBroker();
             RemoveWritePolicy();
 
             if (!RemoveService())
@@ -83,7 +86,12 @@ internal static class Program
 
     private static void StopControlApp()
     {
-        foreach (Process process in Process.GetProcessesByName("Ext4WinControl"))
+        StopProcesses("Ext4WinControl");
+    }
+
+    private static void StopProcesses(string processName)
+    {
+        foreach (Process process in Process.GetProcessesByName(processName))
         {
             try
             {
@@ -98,6 +106,52 @@ internal static class Program
             {
                 process.Dispose();
             }
+        }
+    }
+
+    // Versi lama memakai service ext4win-broker yang menjalankan EXE dari
+    // %ProgramData%\ext4win. Hentikan dan hapus dulu supaya folder data bisa
+    // dihapus saat uninstall.
+    private static void RemoveLegacyBroker()
+    {
+        ServiceController broker = FindService(BrokerServiceName);
+        if (broker != null)
+        {
+            try
+            {
+                if (broker.Status != ServiceControllerStatus.Stopped)
+                {
+                    try
+                    {
+                        broker.Stop();
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Service mungkin sudah berhenti/marked for deletion.
+                    }
+                    WaitForStatus(broker, ServiceControllerStatus.Stopped, 10);
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // Service bisa hilang saat diperiksa; lanjutkan cleanup.
+            }
+            finally
+            {
+                broker.Dispose();
+            }
+        }
+
+        StopProcesses(BrokerProcessName);
+        RunProcess("sc.exe", "delete " + BrokerServiceName, 20000);
+
+        for (int i = 0; i < 20; i++)
+        {
+            ServiceController current = FindService(BrokerServiceName);
+            if (current == null) break;
+            current.Dispose();
+            StopProcesses(BrokerProcessName);
+            Thread.Sleep(250);
         }
     }
 
@@ -119,7 +173,7 @@ internal static class Program
 
     private static bool RemoveService()
     {
-        ServiceController service = FindService();
+        ServiceController service = FindService(ServiceName);
         if (service == null) return true;
 
         try
@@ -147,7 +201,7 @@ internal static class Program
         RunProcess("sc.exe", "delete " + ServiceName, 20000);
         for (int i = 0; i < 40; i++)
         {
-            ServiceController current = FindService();
+            ServiceController current = FindService(ServiceName);
             if (current == null) return true;
             current.Dispose();
             Thread.Sleep(500);
@@ -155,11 +209,11 @@ internal static class Program
         return false;
     }
 
-    private static ServiceController FindService()
+    private static ServiceController FindService(string name)
     {
         foreach (ServiceController service in ServiceController.GetServices())
         {
-            if (string.Equals(service.ServiceName, ServiceName,
+            if (string.Equals(service.ServiceName, name,
                               StringComparison.OrdinalIgnoreCase))
             {
                 return service;
@@ -247,7 +301,25 @@ internal static class Program
 
     private static void DeleteDirectory(string path)
     {
-        if (Directory.Exists(path)) Directory.Delete(path, true);
+        if (!Directory.Exists(path)) return;
+
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                Directory.Delete(path, true);
+                return;
+            }
+            catch (IOException)
+            {
+                if (attempt == 4) throw;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                if (attempt == 4) throw;
+            }
+            Thread.Sleep(500);
+        }
     }
 
     private static void Log(string message)

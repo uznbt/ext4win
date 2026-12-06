@@ -11,7 +11,7 @@ on:
       version:
         description: 'Versi rilis (x.y.z)'
         required: true
-        default: '0.2.2'
+        default: '0.2.3'
       publish_release:
         description: 'Buat/update GitHub Release'
         type: boolean
@@ -21,7 +21,7 @@ permissions:
   contents: write
 
 env:
-  DEFAULT_VERSION: '0.2.2'
+  DEFAULT_VERSION: '0.2.3'
 
 jobs:
   build:
@@ -29,6 +29,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Cek perintah service driver
+        shell: powershell
+        run: |
+          $bad = Select-String -Path 'app\Ext4WinControl.cs','app\install.ps1','driver\README.md' `
+            -Pattern 'type= filesystem' -SimpleMatch
+          if ($bad) {
+            throw "Gunakan 'type= filesys' untuk service driver, bukan 'type= filesystem'."
+          }
 
       - name: Tentukan versi
         shell: powershell
