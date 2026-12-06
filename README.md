@@ -62,6 +62,18 @@ menawarkan **Setup ext4win** untuk mengaktifkan test signing (perlu reboot),
 mengimpor sertifikat uji, dan membuat service `ext4drv`. Driver hanya untuk
 VM/komputer uji atau VHD disposable.
 
+Jika service berhasil dibuat tetapi `sc start ext4drv` gagal dengan
+**error 577**, test signing belum aktif pada boot tersebut. Secure Boot harus
+nonaktif, lalu jalankan PowerShell sebagai Administrator:
+
+```powershell
+bcdedit /set testsigning on
+```
+
+Restart Windows, lalu buka **ext4win Control** dan klik **Start**. Jangan
+aktifkan test signing di mesin produksi: Windows akan masuk mode uji dan tidak
+lagi menolak driver bertanda tangan test.
+
 Alternatif MSI (tanpa bootstrapper):
 
 ```powershell

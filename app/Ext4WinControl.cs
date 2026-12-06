@@ -757,12 +757,32 @@ namespace Ext4Win.Control
                     return true;
                 }
 
+                if (TestSigningActive() == false)
+                {
+                    Log("Service dibuat; test signing belum aktif, start ditunda.");
+                    MessageBox.Show("Service ext4drv terpasang, tetapi test signing " +
+                        "belum aktif.\n\nJalankan sebagai Administrator:\n" +
+                        "  bcdedit /set testsigning on\n\n" +
+                        "lalu reboot Windows. Setelah reboot, klik Start di tab Status.",
+                        "ext4win Control", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return true;
+                }
+
                 Log("Menjalankan service ext4drv...");
                 ProcessResult start = RunProcess("sc.exe", "start ext4drv", 20000);
                 Log("sc start: " + start.Output);
                 if (start.ExitCode != 0)
                 {
-                    ShowError("Gagal menjalankan driver.\n\n" + start.Output +
+                    string hint = "";
+                    if (start.Output.IndexOf("577", StringComparison.Ordinal) >= 0)
+                    {
+                        hint = "\n\nError 577 biasanya berarti test signing belum aktif " +
+                               "atau baru diaktifkan tetapi Windows belum di-reboot.\n" +
+                               "Jalankan sebagai Administrator:\n" +
+                               "  bcdedit /set testsigning on\n" +
+                               "lalu reboot Windows.";
+                    }
+                    ShowError("Gagal menjalankan driver.\n\n" + start.Output + hint +
                               "\n\nCek test signing, tanda tangan driver, dan Event Viewer.");
                     return false;
                 }
@@ -1159,7 +1179,48 @@ namespace Ext4Win.Control
             }
         }
 
-        private bool? TestSigningEnabled()
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SystemCodeIntegrityInformation
+        {
+            public uint Length;
+            public uint CodeIntegrityOptions;
+        }
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtQuerySystemInformation(
+            int systemInformationClass,
+            ref SystemCodeIntegrityInformation systemInformation,
+            int systemInformationLength,
+            out int returnLength);
+
+        private const int SystemCodeIntegrityInformationClass = 103;
+        private const uint CodeIntegrityOptionTestSign = 0x2;
+
+        // Tanya kernel apakah test signing benar-benar aktif pada boot ini.
+        // BCD bisa saja sudah "Yes" tetapi belum berlaku sampai reboot.
+        private bool? TestSigningActive()
+        {
+            try
+            {
+                SystemCodeIntegrityInformation info =
+                    new SystemCodeIntegrityInformation();
+                info.Length = (uint)Marshal.SizeOf(
+                    typeof(SystemCodeIntegrityInformation));
+                int returnedLength;
+                int status = NtQuerySystemInformation(
+                    SystemCodeIntegrityInformationClass, ref info,
+                    (int)info.Length, out returnedLength);
+                if (status != 0) return null;
+                return (info.CodeIntegrityOptions & CodeIntegrityOptionTestSign) != 0;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        // Baris "testsigning" tidak muncul di bcdedit saat nilainya mati.
+        private bool? TestSigningConfigured()
         {
             try
             {
@@ -1169,7 +1230,7 @@ namespace Ext4Win.Control
                 // Output bcdedit bisa mengikuti bahasa Windows ("Yes"/"Ya").
                 Match match = Regex.Match(result.Output,
                     @"(?im)^\s*testsigning\s+(\S+)");
-                if (!match.Success) return null;
+                if (!match.Success) return false;
 
                 string value = match.Groups[1].Value.Trim().ToLowerInvariant();
                 if (value == "yes" || value == "ya" || value == "on" || value == "aktif")
@@ -1183,6 +1244,19 @@ namespace Ext4Win.Control
             {
                 return null;
             }
+        }
+
+        private bool? TestSigningEnabled()
+        {
+            bool? active = TestSigningActive();
+            if (active == true) return true;
+
+            bool? configured = TestSigningConfigured();
+            if (configured == false) return false;
+
+            // BCD "Yes" tetapi kernel belum mengaktifkannya: menunggu reboot.
+            if (active == false) return false;
+            return configured;
         }
 
         // ------------------------------------------------------------- policy

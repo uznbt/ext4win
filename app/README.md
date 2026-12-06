@@ -162,7 +162,9 @@ keduanya memakai folder dan entri Settings yang sama.
      sudah aktif.
    Jika `ext4drv.cer` tidak ada di sebelah driver, aplikasi meminta lokasi file
    `.cer` sebelum melanjutkan. Jika test signing baru diaktifkan, reboot lalu
-   klik **Start**.
+   klik **Start**. Jika muncul **error 577** saat start, test signing belum
+   aktif pada boot tersebut; jalankan `bcdedit /set testsigning on` sebagai
+   Administrator, restart Windows, lalu klik **Start** lagi.
 3. Tombol **Setup Otomatis** dan **Install / Update** tetap tersedia di tab
    **Status** untuk instalasi manual. Tombol **Sertifikat uji...** bisa dipakai
    terpisah.
