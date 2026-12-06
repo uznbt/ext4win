@@ -41,7 +41,7 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror \
 Windows:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1 -Version 0.2.4
+powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1 -Version 0.2.5
 ```
 
 CI run `47551125984` menyelesaikan build MSVC tanpa warning, menjalankan smoke

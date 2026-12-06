@@ -15,7 +15,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '0.2.4',
+    [string]$Version = '0.2.5',
     [string]$Output = ''
 )
 

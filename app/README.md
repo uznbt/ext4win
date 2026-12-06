@@ -83,7 +83,7 @@ certificate store tidak dihapus. Uninstaller juga bisa dijalankan manual lewat
 Release GitHub menyediakan bootstrapper satu file:
 
 ```text
-ext4win-Setup-0.2.4-x64.exe
+ext4win-Setup-0.2.5-x64.exe
 ```
 
 Double-click file tersebut. EXE mengekstrak MSI yang tertanam ke folder
@@ -100,7 +100,7 @@ yang diperlukan pengguna.
 Release GitHub juga menyediakan MSI per-machine:
 
 ```powershell
-msiexec /i ext4win-Setup-0.2.4-x64.msi
+msiexec /i ext4win-Setup-0.2.5-x64.msi
 ```
 
 MSI rilis memasang `Ext4WinControl.exe`, `Ext4WinCleanup.exe`, `ext4win.exe`
@@ -115,7 +115,7 @@ INF/PnP.
 membawa driver tertanam dan mengekstraknya ke
 `%ProgramData%\ext4win\driver`, tetapi tidak membuat shortcut atau entri
 Settings. Untuk paket lengkap aplikasi + CLI + folder `driver\`, gunakan
-`ext4win-portable-0.2.4-x64.zip`.
+`ext4win-portable-0.2.5-x64.zip`.
 
 CLI native bisa langsung dipakai setelah MSI terpasang:
 
@@ -139,6 +139,12 @@ file dihapus. Helper itu:
 
 Jika uninstall MSI gagal, cek `%ProgramData%\ext4win-cleanup.log`, unmount semua
 volume ext4, lalu ulangi dari Settings > Apps.
+
+Jika log berisi `Access to the path 'ext4drv.sys' is denied` atau muncul
+`Error 1722`, driver masih berjalan. Versi `0.2.5` menghentikannya otomatis.
+Untuk versi lama, jalankan `sc.exe stop ext4drv` sebagai Administrator, tunggu
+`STATE : 1  STOPPED`, lalu ulangi update/uninstall. Alternatifnya, restart
+Windows dan jalankan setup sebelum membuka aplikasi.
 
 Jangan mencampur MSI dengan `install.ps1`/`uninstall.ps1` pada mesin yang sama;
 keduanya memakai folder dan entri Settings yang sama.
@@ -197,7 +203,7 @@ Jika dipasang lewat MSI, jangan pakai perintah di atas; gunakan
 **Settings > Apps** atau:
 
 ```powershell
-msiexec /x ext4win-Setup-0.2.4-x64.msi
+msiexec /x ext4win-Setup-0.2.5-x64.msi
 ```
 
 Sertifikat uji tidak dihapus oleh perintah di atas. Hapus manual dari
@@ -213,7 +219,7 @@ sc.exe delete ext4win-broker
 taskkill /f /im Ext4WinBroker.exe
 ```
 
-Setup `0.2.4` dan `Ext4WinCleanup.exe` terbaru membersihkan service lama ini
+Setup `0.2.5` dan `Ext4WinCleanup.exe` terbaru membersihkan service lama ini
 otomatis.
 
 ## Pengaman

@@ -46,7 +46,7 @@ dan driver kernel tersedia untuk mount dan integrasi Windows.
 
 ### Installer (EXE)
 
-Unduh `ext4win-Setup-0.2.4-x64.exe` dari
+Unduh `ext4win-Setup-0.2.5-x64.exe` dari
 [rilis terbaru](https://github.com/uznbt/ext4win/releases/latest), lalu
 double-click. EXE adalah bootstrapper yang membuka wizard instalasi MSI dan
 memasang:
@@ -77,12 +77,12 @@ lagi menolak driver bertanda tangan test.
 Alternatif MSI (tanpa bootstrapper):
 
 ```powershell
-msiexec /i ext4win-Setup-0.2.4-x64.msi
+msiexec /i ext4win-Setup-0.2.5-x64.msi
 ```
 
 `Ext4WinControl-portable.exe` juga membawa driver tertanam, tetapi aset itu
 tidak mendaftarkan aplikasi di Windows. Pakai paket
-`ext4win-portable-0.2.4-x64.zip` bila ingin aplikasi + CLI + folder `driver\`
+`ext4win-portable-0.2.5-x64.zip` bila ingin aplikasi + CLI + folder `driver\`
 tanpa instalasi.
 
 ### Portable CLI
@@ -272,7 +272,7 @@ Prasyarat: Windows + VS2022 Build Tools dengan komponen **Desktop development
 with C++**. Tidak perlu CMake atau NuGet.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1 -Version 0.2.4
+powershell -ExecutionPolicy Bypass -File cli\build-cli.ps1 -Version 0.2.5
 ```
 
 Output default: `cli\bin\ext4win.exe`.
@@ -311,7 +311,7 @@ Build MSI lokal:
 ```powershell
 dotnet tool install --global wix --version 6.0.2
 powershell -ExecutionPolicy Bypass -File installer\build-msi.ps1 `
-  -Version 0.2.4 `
+  -Version 0.2.5 `
   -AppExe app\bin\Ext4WinControl.exe `
   -CleanupExe app\bin\Ext4WinCleanup.exe `
   -ReadmeFile app\README.md `
@@ -320,8 +320,8 @@ powershell -ExecutionPolicy Bypass -File installer\build-msi.ps1 `
   -DriverDir driver\out
 
 powershell -ExecutionPolicy Bypass -File installer\build-setup.ps1 `
-  -Msi dist\ext4win-Setup-0.2.4-x64.msi `
-  -Output dist\ext4win-Setup-0.2.4-x64.exe
+  -Msi dist\ext4win-Setup-0.2.5-x64.msi `
+  -Output dist\ext4win-Setup-0.2.5-x64.exe
 ```
 
 Aplikasi harus dibangun dengan `-DriverDir driver\out` agar `ext4drv.sys`,
@@ -404,7 +404,7 @@ SHA-256. Aset rilis:
 - `LICENSE`;
 - `SHA256SUMS.txt`.
 
-Tag rilis hanya dibuat atas permintaan eksplisit. Versi saat ini `0.2.4`.
+Tag rilis hanya dibuat atas permintaan eksplisit. Versi saat ini `0.2.5`.
 
 ### Uninstall versi lama gagal
 
@@ -418,10 +418,27 @@ sc.exe delete ext4win-broker
 taskkill /f /im Ext4WinBroker.exe
 ```
 
-Setup `0.2.4` dan `Ext4WinCleanup.exe` terbaru melakukan pembersihan ini
+Setup `0.2.5` dan `Ext4WinCleanup.exe` terbaru melakukan pembersihan ini
 otomatis saat upgrade/uninstall. Untuk pengguna versi lama, jalankan
-`ext4win-Setup-0.2.4-x64.exe` agar broker dibersihkan sebelum MSI lama
+`ext4win-Setup-0.2.5-x64.exe` agar broker dibersihkan sebelum MSI lama
 di-uninstall.
+
+### Update atau uninstall gagal karena driver berjalan (error 1722)
+
+Jika upgrade/uninstall berhenti dengan `Error 1722` dan
+`%ProgramData%\ext4win-cleanup.log` berisi `Access to the path 'ext4drv.sys'
+is denied`, driver `ext4drv` masih berjalan. Setup `0.2.5` dan
+`Ext4WinCleanup.exe` versi ini menghentikannya otomatis lewat `sc.exe`.
+Untuk versi lama, hentikan driver dulu sebagai Administrator:
+
+```powershell
+sc.exe stop ext4drv
+sc.exe query ext4drv
+```
+
+Tunggu `STATE : 1  STOPPED`, lalu jalankan setup/uninstall lagi. Jika driver
+tidak bisa berhenti, restart Windows dan jalankan setup sebelum membuka
+Ext4Win Control.
 
 ## Lisensi
 
